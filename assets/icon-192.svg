@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e2736"/>
+      <stop offset="100%" stop-color="#0f141c"/>
+    </linearGradient>
+    <linearGradient id="lcd" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#cdd9c3"/>
+      <stop offset="100%" stop-color="#b7c6ab"/>
+    </linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="34" fill="url(#bg)"/>
+  <rect x="28" y="24" width="136" height="48" rx="8" fill="url(#lcd)" stroke="#4c5b70" stroke-width="3"/>
+  <text x="40" y="45" font-family="monospace" font-size="14" font-weight="700" fill="#1b2a1e">fx-991EX</text>
+  <text x="152" y="62" text-anchor="end" font-family="monospace" font-size="18" font-weight="700" fill="#102014">√2/2</text>
+  <g fill="#2b3648">
+    <rect x="28" y="86" width="28" height="18" rx="4" fill="#d98a1e"/>
+    <rect x="64" y="86" width="28" height="18" rx="4" fill="#d44d5c"/>
+    <rect x="100" y="86" width="28" height="18" rx="4"/>
+    <rect x="136" y="86" width="28" height="18" rx="4" fill="#c73d3d"/>
+    <rect x="28" y="114" width="28" height="18" rx="4"/>
+    <rect x="64" y="114" width="28" height="18" rx="4"/>
+    <rect x="100" y="114" width="28" height="18" rx="4"/>
+    <rect x="136" y="114" width="28" height="18" rx="4"/>
+    <rect x="28" y="142" width="28" height="18" rx="4"/>
+    <rect x="64" y="142" width="28" height="18" rx="4"/>
+    <rect x="100" y="142" width="28" height="18" rx="4"/>
+    <rect x="136" y="142" width="28" height="18" rx="4" fill="#2c6bed"/>
+  </g>
+</svg>

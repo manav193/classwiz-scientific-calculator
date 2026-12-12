@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#151b24" />
+  <meta name="description" content="Casio fx-991EX ClassWiz-inspired Engineering & Student Scientific Calculator PWA" />
+  <title>ClassWiz fx-991EX Pro — Engineering Scientific Calculator</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon-192.svg" />
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Corporate Toolbar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">fx</span>
+        <div class="brand-text">
+          <span class="brand-title">CLASSWIZ <span class="brand-model">fx-991EX</span></span>
+          <span class="brand-sub">ENGINEERING &amp; SCIENTIFIC</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" id="btn-mode-menu" class="pill-btn pill-primary" aria-haspopup="dialog" aria-controls="mode-modal">
+          <span class="icon">☰</span>
+          <span id="current-mode-pill">COMP</span>
+        </button>
+        <button type="button" id="btn-vars" class="pill-btn" title="Variables (A-F, X, Y, M)">STO/VAR</button>
+        <button type="button" id="btn-theme" class="pill-btn" title="Toggle Dark/Light Chassis" aria-label="Toggle theme">◐</button>
+        <button type="button" id="btn-tape-toggle" class="pill-btn" title="Calculation Tape / History" aria-expanded="false">
+          Tape <span id="tape-count" class="badge-count">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content: Hardware Chassis + Collapsible Tape Sidebar -->
+    <main class="workspace">
+      <section class="calculator-chassis" aria-label="Casio ClassWiz Scientific Calculator">
+        <!-- Hardware Bezel Header -->
+        <div class="chassis-brand-strip">
+          <span class="casio-plate">CASIO-INSPIRED</span>
+          <div class="solar-panel" title="Natural V.P.A.M. High-Contrast Display" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="vpam-plate">NATURAL-V.P.A.M.</span>
+        </div>
+
+        <!-- Authentic 2-Line Natural LCD Display -->
+        <div class="lcd-bezel">
+          <div class="lcd-screen" role="region" aria-label="Calculator LCD Display">
+            <!-- Status Indicators Row -->
+            <div class="lcd-status-bar">
+              <div class="lcd-badges-left">
+                <span id="ind-shift" class="lcd-ind ind-shift">S</span>
+                <span id="ind-alpha" class="lcd-ind ind-alpha">A</span>
+                <span id="ind-sto" class="lcd-ind ind-sto">STO</span>
+                <span id="ind-rcl" class="lcd-ind ind-sto">RCL</span>
+                <span id="ind-hyp" class="lcd-ind ind-hyp">HYP</span>
+                <button type="button" id="btn-angle-cycle" class="lcd-ind-btn ind-angle" title="Cycle Angle Mode (DEG/RAD/GRAD)">DEG</button>
+                <span id="ind-mode" class="lcd-ind ind-mode active">COMP</span>
+                <span id="ind-mem" class="lcd-ind ind-mem">M</span>
+              </div>
+              <div class="lcd-badges-right">
+                <button type="button" id="btn-sd-badge" class="lcd-ind-btn ind-sd" title="Toggle Exact / Decimal (S⇔D)">S⇔D</button>
+              </div>
+            </div>
+
+            <!-- Upper Expression Line (Editable) -->
+            <div class="lcd-expr-row">
+              <input
+                type="text"
+                id="lcd-expr-input"
+                class="lcd-expr-input"
+                aria-label="Expression input"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="0"
+              />
+            </div>
+
+            <!-- Lower Result Line -->
+            <div class="lcd-result-row">
+              <span id="lcd-result-prefix" class="lcd-result-prefix"></span>
+              <div id="lcd-result-display" class="lcd-result-display" data-testid="lcd-result" aria-live="polite">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode-Specific Contextual Strip (CMPLX quick actions, etc.) -->
+        <div id="context-strip" class="context-strip hidden" aria-label="Mode Quick Functions"></div>
+
+        <!-- Non-Keypad Mode Panels (Matrix/Vector, Equation Solver, Calculus/Table, Base-N/Constants/Units) -->
+        <div id="mode-panel" class="mode-panel hidden" aria-live="polite"></div>
+
+        <!-- Hardware Keypad (visible in COMP/CMPLX, collapsible in form modes on mobile) -->
+        <div id="keypad-container" class="keypad-container">
+          <!-- Top Control & Navigation Cluster -->
+          <div class="control-cluster">
+            <div class="control-left">
+              <button type="button" class="key key-shift" data-action="SHIFT">SHIFT</button>
+              <button type="button" class="key key-alpha" data-action="ALPHA">ALPHA</button>
+              <button type="button" class="key key-func-top" data-action="MODE">MODE</button>
+              <button type="button" class="key key-func-top" data-action="DRG">
+                <span class="sub-shift">DRG▶</span>
+                <span>DEG/RAD</span>
+              </button>
+            </div>
+            <div class="dpad" role="group" aria-label="Cursor and History Navigation">
+              <button type="button" class="dpad-btn dpad-up" data-action="HIST_PREV" title="Previous Expression">▲</button>
+              <button type="button" class="dpad-btn dpad-left" data-action="CURSOR_LEFT" title="Cursor Left">◀</button>
+              <button type="button" class="dpad-btn dpad-center" data-action="EVAL" title="Execute">=</button>
+              <button type="button" class="dpad-btn dpad-right" data-action="CURSOR_RIGHT" title="Cursor Right">▶</button>
+              <button type="button" class="dpad-btn dpad-down" data-action="HIST_NEXT" title="Next Expression">▼</button>
+            </div>
+          </div>
+
+          <!-- Scientific Function Grid (6 columns) -->
+          <div id="sci-grid" class="sci-grid" role="group" aria-label="Scientific Functions"></div>
+
+          <!-- Primary Numeric & Arithmetic Grid (5 columns) -->
+          <div id="num-grid" class="num-grid" role="group" aria-label="Numeric Keypad"></div>
+        </div>
+      </section>
+
+      <!-- Collapsible Calculation Tape / History Sidebar -->
+      <aside id="tape-sidebar" class="tape-sidebar" aria-label="Calculation Tape and History">
+        <div class="tape-header">
+          <div>
+            <h2>Calculation Tape</h2>
+            <p class="tape-sub">Click any result to reuse</p>
+          </div>
+          <button type="button" id="btn-tape-close" class="icon-btn mobile-only" aria-label="Close Tape">✕</button>
+        </div>
+
+        <div class="tape-toolbar">
+          <button type="button" id="btn-export-txt" class="mini-btn" title="Export Tape as TXT">Export .TXT</button>
+          <button type="button" id="btn-export-csv" class="mini-btn" title="Export Tape as CSV">Export .CSV</button>
+          <button type="button" id="btn-clear-tape" class="mini-btn mini-danger" title="Clear History">Clear</button>
+        </div>
+
+        <div id="tape-list" class="tape-list" role="list">
+          <div class="tape-empty">No calculations yet. Press <strong>=</strong> or <strong>Enter</strong> to record.</div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Mode Switcher Modal / Drawer -->
+  <div id="mode-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mode-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="mode-modal-title">ClassWiz Mode Menu</h2>
+        <button type="button" id="btn-mode-close" class="icon-btn" aria-label="Close Mode Menu">✕</button>
+      </div>
+      <div class="mode-grid">
+        <button type="button" class="mode-tile" data-mode="COMP">
+          <span class="mode-num">1</span>
+          <span class="mode-name">COMP</span>
+          <span class="mode-desc">Standard, Trig, Surds, S⇔D</span>
+        </button>
+        <button type="button" class="mode-tile" data-mode="CMPLX">
+          <span class="mode-num">2</span>
+          <span class="mode-name">CMPLX</span>
+          <span class="mode-desc">a+bi, r∠θ, Arg, Conjg</span>
+        </button>
+        <button type="button" class="mode-tile" data-mode="MATRIX">
+          <span class="mode-num">3</span>
+          <span class="mode-name">MATRIX / VCT</span>
+          <span class="mode-desc">3×3 Det, Inv, Trn, Dot/Cross</span>
+        </button>
+        <button type="button" class="mode-tile" data-mode="EQUATION">
+          <span class="mode-num">4</span>
+          <span class="mode-name">EQUATION</span>
+          <span class="mode-desc">Quad, Cubic, 2×2 &amp; 3×3 Linear</span>
+        </button>
+        <button type="button" class="mode-tile" data-mode="CALCULUS">
+          <span class="mode-num">5</span>
+          <span class="mode-name">CALC / TABLE</span>
+          <span class="mode-desc">∫dx, d/dx, f(x) Table</span>
+        </button>
+        <button type="button" class="mode-tile" data-mode="BASEN">
+          <span class="mode-num">6</span>
+          <span class="mode-name">BASE-N / CONST</span>
+          <span class="mode-desc">HEX/BIN/OCT, 44 CODATA, Units</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Variable Memory Inspector / STO Modal -->
+  <div id="var-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="var-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="var-modal-title">Variable Memory (STO / RCL)</h2>
+        <button type="button" id="btn-var-close" class="icon-btn" aria-label="Close Variables">✕</button>
+      </div>
+      <p class="modal-hint">Store current result into a variable or click RCL to insert it into the expression.</p>
+      <div id="var-grid" class="var-grid"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
