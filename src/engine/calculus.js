@@ -164,3 +164,37 @@ export function generateFunctionTable(exprF, exprG, start, end, step, { angleMod
   }
   return rows;
 }
+
+const MAX_SUM_TERMS = 100000;
+
+export function sumSeries(expr, start, end, { angleMode = 'DEG', vars = {} } = {}) {
+  if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error('Math ERROR');
+  if (!Number.isInteger(start) || !Number.isInteger(end)) throw new Error('Math ERROR');
+  if (start > end) throw new Error('Math ERROR');
+
+  const terms = end - start + 1;
+  if (terms > MAX_SUM_TERMS) throw new Error('Range ERROR');
+
+  const f = compileFunctionX(expr, angleMode, vars);
+  let sum = 0;
+  let comp = 0;
+
+  for (let x = start; x <= end; x++) {
+    const term = f(x);
+    if (!Number.isFinite(term)) throw new Error('Math ERROR');
+    const t = sum + term;
+    if (Math.abs(sum) >= Math.abs(term)) {
+      comp += (sum - t) + term;
+    } else {
+      comp += (term - t) + sum;
+    }
+    sum = t;
+  }
+
+  const total = sum + comp;
+  if (!Number.isFinite(total)) throw new Error('Math ERROR');
+  return {
+    value: Math.abs(total) < 1e-13 ? 0 : total,
+    terms,
+  };
+}

@@ -342,4 +342,31 @@ test.describe('ClassWiz fx-991EX Pro Scientific Calculator E2E', () => {
     await page.locator('[data-reuse-expr-idx="0"]').click();
     await expect(page.locator('#lcd-expr-input')).toHaveValue('2+3');
   });
+
+  test('SUMMATION (Σ): SHIFT+logn shortcut, series evaluation, S<=>D exact fraction, and Tape', async ({ page }) => {
+    const result = page.getByTestId('lcd-result');
+
+    // SHIFT + logn (Σ) opens CALCULUS mode directly on the Σ f(x) tab
+    await page.click('[data-action="SHIFT"]');
+    await page.click('[data-key-id="logbase"]');
+    await expect(page.locator('[data-ctab="sum"]')).toHaveClass(/active/);
+
+    // Default sum Σ(x, 1..10) = 55
+    await page.click('#btn-calc-run');
+    await expect(result).toHaveText('55');
+
+    // Harmonic sum Σ(1/x, 1..4) = 2.083333333 -> S<=>D -> 25/12
+    await page.fill('#calc-sum-fx', '1/x');
+    await page.fill('#calc-sum-a', '1');
+    await page.fill('#calc-sum-b', '2*2');
+    await page.locator('#calc-sum-b').press('Enter');
+    await expect(result).toHaveText('2.083333333');
+
+    await page.click('#btn-sd-badge');
+    await expect(result).toHaveText('25/12');
+
+    // Verify Tape recorded both summations
+    await expect(page.locator('#tape-count')).toHaveText('2');
+    await expect(page.locator('.tape-expr').first()).toHaveText('Σ(1/x, 1..2*2)');
+  });
 });

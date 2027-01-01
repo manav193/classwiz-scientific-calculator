@@ -38,7 +38,7 @@ import {
   formatMatrixOrVector,
 } from '../../src/engine/matrix.js';
 import { solveQuadratic, solveCubic, solveLinearSystem } from '../../src/engine/solver.js';
-import { integrateDefinite, differentiateAt, generateFunctionTable } from '../../src/engine/calculus.js';
+import { integrateDefinite, differentiateAt, generateFunctionTable, sumSeries } from '../../src/engine/calculus.js';
 import {
   evaluateBaseN,
   formatBaseN,
@@ -346,6 +346,31 @@ describe('calculus.js — Quadrature, Differentiation, and Tables', () => {
     assert.equal(rows[1].fx, 'ERROR');
     assert.equal(rows[1].gx, 0);
     assert.equal(rows[2].fx, 1);
+  });
+
+  it('computes discrete series summations (Σ) and validates bounds', () => {
+    const arith = sumSeries('x', 1, 10);
+    assert.equal(arith.value, 55);
+    assert.equal(arith.terms, 10);
+
+    // Sum of squares: 1^2 + 2^2 + 3^2 + 4^2 + 5^2 = 55
+    assert.equal(sumSeries('x^2', 1, 5).value, 55);
+
+    // Negative to positive symmetric odd function cancels to 0
+    assert.equal(sumSeries('x^3', -3, 3).value, 0);
+
+    // Harmonic series H_4 = 25/12
+    approx(sumSeries('1/x', 1, 4).value, 25 / 12, 1e-12);
+
+    // Respects angleMode and user variables
+    approx(sumSeries('A * sin(90 * x)', 1, 3, { angleMode: 'DEG', vars: { A: 2 } }).value, 0, 1e-12);
+    approx(sumSeries('A * x', 1, 3, { vars: { A: 5 } }).value, 30, 1e-12);
+
+    // Validation errors
+    assert.throws(() => sumSeries('x', 1.5, 5), /Math ERROR/);
+    assert.throws(() => sumSeries('x', 5, 1), /Math ERROR/);
+    assert.throws(() => sumSeries('1/x', -1, 1), /Math ERROR/);
+    assert.throws(() => sumSeries('x', 1, 200000), /Range ERROR/);
   });
 });
 

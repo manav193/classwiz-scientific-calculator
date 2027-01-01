@@ -21,6 +21,7 @@ A Casio ClassWiz fx-991EX-inspired scientific calculator built as an offline-cap
 - **CALCULUS & TABLE**
   - Definite integration (`∫ dx`) using adaptive Gauss–Kronrod quadrature with symbolic bound support (e.g., `0` to `π`).
   - Numerical differentiation (`d/dx`) using a 5-point stencil with central-difference fallback near domain boundaries.
+  - Discrete series summation (`Σ f(x)`, `SHIFT` + `logₙ`) with compensated summation, expression bounds, and exact `S⇔D` fraction recognition.
   - Dual-function table generator `f(x)` & `g(x)` with singularity detection.
 - **BASE-N, CODATA Constants & Unit Conversions**
   - `DEC`, `HEX`, `BIN`, and `OCT` arithmetic and bitwise operations (`AND`, `OR`, `XOR`, `XNOR`, `NOT`).
