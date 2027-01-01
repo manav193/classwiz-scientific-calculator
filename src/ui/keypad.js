@@ -6,7 +6,7 @@ export const SCI_KEYS = [
   { id: 'abs', label: 'Abs', insert: 'abs(', shift: 'Pol(', shiftInsert: 'Pol(', alpha: 'A', alphaVar: 'A' },
   { id: 'x3', label: 'x³', insert: '³', shift: '³√', shiftInsert: '³√(', alpha: 'B', alphaVar: 'B' },
   { id: 'inv', label: 'x⁻¹', insert: '⁻¹', shift: 'x!', shiftInsert: '!', alpha: 'C', alphaVar: 'C' },
-  { id: 'logbase', label: 'logₙ', insert: 'logBase(', shift: 'Σ', shiftAction: 'MODE_CALC', alpha: 'D', alphaVar: 'D' },
+  { id: 'logbase', label: 'logₙ', insert: 'logBase(', shift: 'Σ', shiftAction: 'MODE_SUM', alpha: 'D', alphaVar: 'D' },
   { id: 'frac', label: 'a/b', insert: '/', shift: 'd/dx', shiftAction: 'MODE_DERIV', alpha: 'E', alphaVar: 'E' },
   { id: 'sqrt', label: '√■', insert: '√(', shift: '³√■', shiftInsert: '³√(', alpha: 'F', alphaVar: 'F' },
 

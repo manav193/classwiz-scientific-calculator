@@ -718,6 +718,7 @@ function handleAction(action) {
     case 'MODE_CALC':
     case 'MODE_INT': switchMode('CALCULUS', 'integral'); return;
     case 'MODE_DERIV': switchMode('CALCULUS', 'deriv'); return;
+    case 'MODE_SUM': switchMode('CALCULUS', 'sum'); return;
     case 'MODE_TABLE': switchMode('CALCULUS', 'table'); return;
     case 'OPEN_BASEN': switchMode('BASEN', 'basen'); return;
     case 'OPEN_CONST': switchMode('BASEN', 'constants'); return;

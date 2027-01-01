@@ -5,7 +5,7 @@
  * - Mode 5: CALCULUS & TABLE (Definite Integral, Derivative, f(x) Table)
  * - Mode 6: BASE-N, 44 CODATA CONSTANTS & UNIT CONVERSIONS
  */
-import { formatDecimal } from '../engine/exact.js';
+import { formatDecimal, formatExact, recognizeExact } from '../engine/exact.js';
 import { evaluateExpression } from '../engine/parser.js';
 import {
   createMatrix,
@@ -14,7 +14,7 @@ import {
   formatMatrixOrVector,
 } from '../engine/matrix.js';
 import { solveQuadratic, solveCubic, solveLinearSystem } from '../engine/solver.js';
-import { integrateDefinite, differentiateAt, generateFunctionTable } from '../engine/calculus.js';
+import { integrateDefinite, differentiateAt, generateFunctionTable, sumSeries } from '../engine/calculus.js';
 import {
   evaluateBaseN,
   CODATA_CONSTANTS,
@@ -449,6 +449,7 @@ export function createModePanelsController(panelEl, callbacks) {
       <div class="mode-tabs">
         <button type="button" class="mode-tab ${tab === 'integral' ? 'active' : ''}" data-ctab="integral">∫ₐᵇ f(x)dx</button>
         <button type="button" class="mode-tab ${tab === 'deriv' ? 'active' : ''}" data-ctab="deriv">d/dx f(x)</button>
+        <button type="button" class="mode-tab ${tab === 'sum' ? 'active' : ''}" data-ctab="sum">Σ f(x)</button>
         <button type="button" class="mode-tab ${tab === 'table' ? 'active' : ''}" data-ctab="table">f(x) Table</button>
       </div>
       ${
@@ -466,6 +467,15 @@ export function createModePanelsController(panelEl, callbacks) {
         <div class="field"><label for="calc-der-fx">f(x)</label><input id="calc-der-fx" type="text" value="x^3 + 2x" placeholder="e.g. sin(x) or x^3" /></div>
         <div class="field"><label for="calc-der-x0">At x = a</label><input id="calc-der-x0" type="text" inputmode="decimal" value="2" placeholder="2 or π/4" /></div>
         <div class="action-row"><button type="button" class="btn-solve" id="btn-calc-run">Compute Derivative</button></div>
+      `
+          : tab === 'sum'
+          ? `
+        <div class="field"><label for="calc-sum-fx">f(x)</label><input id="calc-sum-fx" type="text" value="x" placeholder="e.g. x^2 or 1/2^x" /></div>
+        <div class="form-grid">
+          <div class="field"><label for="calc-sum-a">Start (a)</label><input id="calc-sum-a" type="text" inputmode="numeric" value="1" placeholder="1" /></div>
+          <div class="field"><label for="calc-sum-b">End (b)</label><input id="calc-sum-b" type="text" inputmode="numeric" value="10" placeholder="10" /></div>
+        </div>
+        <div class="action-row"><button type="button" class="btn-solve" id="btn-calc-run">Compute Sum</button></div>
       `
           : `
         <div class="form-grid">
@@ -525,6 +535,24 @@ export function createModePanelsController(panelEl, callbacks) {
             exactDisplay: disp,
             decimalDisplay: disp,
             numericAns: val,
+          });
+        } else if (state.calcTab === 'sum') {
+          const fx = panelEl.querySelector('#calc-sum-fx').value;
+          const rawA = panelEl.querySelector('#calc-sum-a').value;
+          const rawB = panelEl.querySelector('#calc-sum-b').value;
+          const a = parseBoundValue(rawA, angleMode, vars);
+          const b = parseBoundValue(rawB, angleMode, vars);
+          const res = sumSeries(fx, a, b, { angleMode, vars });
+          const disp = formatDecimal(res.value);
+          const recognized = recognizeExact(res.value);
+          const exactDisp = recognized ? formatExact(recognized) : disp;
+          callbacks.publishResult({
+            mode: 'CALCULUS',
+            expr: `Σ(${fx}, ${rawA.trim()}..${rawB.trim()})`,
+            display: disp,
+            exactDisplay: exactDisp,
+            decimalDisplay: disp,
+            numericAns: res.value,
           });
         } else {
           const fx = panelEl.querySelector('#calc-tbl-fx').value;
