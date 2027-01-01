@@ -9,6 +9,7 @@ process.env.NO_PROXY = '127.0.0.1,localhost';
 
 export default defineConfig({
   testDir: './tests',
+  testMatch: '**/*.spec.js',
   timeout: 30000,
   fullyParallel: true,
   reporter: 'list',

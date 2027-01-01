@@ -33,22 +33,28 @@ function factorial(n) {
 }
 
 function nPr(n, r) {
-  if (!Number.isInteger(n) || !Number.isInteger(r) || n < 0 || r < 0 || r > n || n > 170) {
+  if (!Number.isInteger(n) || !Number.isInteger(r) || n < 0 || r < 0 || r > n) {
     throw new Error('Math ERROR');
   }
+  if (r > 10000) throw new Error('Math ERROR');
   let res = 1;
-  for (let i = 0; i < r; i++) res *= n - i;
+  for (let i = 0; i < r; i++) {
+    res *= n - i;
+    if (!Number.isFinite(res)) throw new Error('Math ERROR');
+  }
   return res;
 }
 
 function nCr(n, r) {
-  if (!Number.isInteger(n) || !Number.isInteger(r) || n < 0 || r < 0 || r > n || n > 170) {
+  if (!Number.isInteger(n) || !Number.isInteger(r) || n < 0 || r < 0 || r > n) {
     throw new Error('Math ERROR');
   }
   r = Math.min(r, n - r);
+  if (r > 10000) throw new Error('Math ERROR');
   let res = 1;
   for (let i = 1; i <= r; i++) {
     res = (res * (n - r + i)) / i;
+    if (!Number.isFinite(res)) throw new Error('Math ERROR');
   }
   return Math.round(res);
 }
@@ -122,6 +128,26 @@ export function tokenize(input) {
     if (expr.startsWith('×10^', i)) {
       tokens.push({ type: 'OP', value: 'EXP10' });
       i += 4;
+      continue;
+    }
+    if (expr.startsWith('RanInt#', i)) {
+      tokens.push({ type: 'IDENT', value: 'RanInt#' });
+      i += 7;
+      continue;
+    }
+    if (expr.startsWith('Ran#', i)) {
+      tokens.push({ type: 'IDENT', value: 'Ran#' });
+      i += 4;
+      continue;
+    }
+    if (expr.startsWith('log10', i) && !/[a-zA-Z0-9_]/.test(expr[i + 5] || '')) {
+      tokens.push({ type: 'IDENT', value: 'log10' });
+      i += 5;
+      continue;
+    }
+    if ((expr.startsWith('nPr', i) || expr.startsWith('nCr', i)) && !/[a-zA-Z_]/.test(expr[i + 3] || '')) {
+      tokens.push({ type: 'OP', value: expr.slice(i, i + 3) });
+      i += 3;
       continue;
     }
 
@@ -222,10 +248,10 @@ export function tokenize(input) {
       continue;
     }
 
-    // Identifiers (functions, constants, variables, nPr/nCr)
+    // Identifiers (functions, constants, variables) — do not swallow trailing digits so e.g. sin30 works
     if (/[a-zA-Z_]/.test(ch)) {
       let id = '';
-      while (i < expr.length && /[a-zA-Z0-9_#]/.test(expr[i])) {
+      while (i < expr.length && /[a-zA-Z_]/.test(expr[i])) {
         id += expr[i++];
       }
       // Check for inverse trig notation like sin⁻¹
@@ -256,8 +282,21 @@ const FUNCTIONS = new Set([
   'Arg', 'Conjg', 'Re', 'Im', 'Pol', 'Rec', 'RanInt#', 'root', 'logBase',
 ]);
 
+const FUNC_ALIASES = {
+  Abs: 'abs',
+  arg: 'Arg',
+  conjg: 'Conjg',
+  conj: 'Conjg',
+  Conjg: 'Conjg',
+  re: 'Re',
+  im: 'Im',
+  pol: 'Pol',
+  rec: 'Rec',
+  logbase: 'logBase',
+};
+
 const CONSTANTS_AND_VARS = new Set([
-  'pi', 'e', 'i', 'Ans', 'ans', 'Ran#',
+  'pi', 'PI', 'Pi', 'e', 'i', 'Ans', 'ans', 'Ran#',
   'A', 'B', 'C', 'D', 'E', 'F', 'X', 'Y', 'M', 'x', 'y',
 ]);
 
@@ -273,16 +312,6 @@ export function parseTokens(tokens) {
   function canStartImplicitMul(tok) {
     if (!tok) return false;
     return tok.type === 'NUMBER' || tok.type === 'LPAREN' || tok.type === 'IDENT';
-  }
-
-  function endsOperand(tok) {
-    if (!tok) return false;
-    return (
-      tok.type === 'NUMBER' ||
-      tok.type === 'RPAREN' ||
-      tok.type === 'POSTFIX' ||
-      (tok.type === 'IDENT' && !FUNCTIONS.has(tok.value))
-    );
   }
 
   function parseExpr() {
@@ -303,13 +332,12 @@ export function parseTokens(tokens) {
     let left = parsePolarComb();
     while (true) {
       const tok = peek();
-      if (tok && tok.type === 'OP' && (tok.value === '*' || tok.value === '/' || tok.value === 'EXP10')) {
+      if (tok && tok.type === 'OP' && (tok.value === '*' || tok.value === '/')) {
         const op = consume().value;
         const right = parsePolarComb();
         left = { type: 'BINOP', op, left, right };
       } else if (tok && canStartImplicitMul(tok)) {
         // Implicit multiplication (e.g. 2pi, 2(3), 3sin(x), (a)(b))
-        // Careful: don't bind if previous wasn't an operand — guaranteed because parsePolarComb returned a valid expr
         const right = parsePolarComb();
         left = { type: 'BINOP', op: '*', left, right, implicit: true };
       } else {
@@ -342,9 +370,9 @@ export function parseTokens(tokens) {
   function parsePower() {
     let left = parsePostfix();
     const tok = peek();
-    if (tok && tok.type === 'OP' && (tok.value === '^' || tok.value === 'NROOT')) {
+    if (tok && tok.type === 'OP' && (tok.value === '^' || tok.value === 'NROOT' || tok.value === 'EXP10')) {
       const op = consume().value;
-      const right = parseUnary(); // right-associative, allows 2^-3
+      const right = parseUnary(); // right-associative, allows 2^-3 and 2×10^-3
       return { type: 'BINOP', op, left, right };
     }
     return left;
@@ -399,9 +427,18 @@ export function parseTokens(tokens) {
       return expr;
     }
 
+    if (tok.type === 'BAR') {
+      consume();
+      const expr = parseExpr();
+      if (!peek() || peek().type !== 'BAR') throw new Error('Syntax ERROR');
+      consume();
+      return { type: 'CALL', name: 'abs', args: [expr] };
+    }
+
     if (tok.type === 'IDENT') {
       consume();
-      const name = tok.value;
+      const rawName = tok.value;
+      const name = FUNC_ALIASES[rawName] || rawName;
 
       // Function call
       if (FUNCTIONS.has(name)) {
@@ -424,12 +461,12 @@ export function parseTokens(tokens) {
         return { type: 'CALL', name, args: [arg] };
       }
 
-      if (CONSTANTS_AND_VARS.has(name)) {
-        return { type: 'VAR', name };
+      if (CONSTANTS_AND_VARS.has(rawName)) {
+        return { type: 'VAR', name: rawName };
       }
 
-      // Support single-letter or multi-letter variable fallback
-      return { type: 'VAR', name };
+      // Unknown identifier — defer validation to evaluator so custom ctx.vars still work
+      return { type: 'VAR', name: rawName };
     }
 
     throw new Error('Syntax ERROR');
@@ -457,6 +494,16 @@ function rawDecimalToExact(raw, val) {
   return makeRational(num, den);
 }
 
+function snapNearInteger(val) {
+  const rounded = Math.round(val);
+  if (Math.abs(val - rounded) < 1e-12 && Number.isSafeInteger(rounded)) {
+    return rounded;
+  }
+  return val;
+}
+
+const KNOWN_VAR_SET = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'X', 'Y', 'M']);
+
 /**
  * Evaluate AST in COMP / Real mode with exact symbolic propagation.
  */
@@ -471,7 +518,7 @@ export function evalRealAST(node, ctx = {}) {
 
     case 'VAR': {
       const name = node.name;
-      if (name === 'pi') return { value: Math.PI, exact: makePiFrac(1, 1) };
+      if (name === 'pi' || name === 'PI' || name === 'Pi') return { value: Math.PI, exact: makePiFrac(1, 1) };
       if (name === 'e') return { value: Math.E, exact: null };
       if (name === 'Ran#') return { value: Number(Math.random().toFixed(3)), exact: null };
       if (name === 'Ans' || name === 'ans') {
@@ -486,6 +533,14 @@ export function evalRealAST(node, ctx = {}) {
         const v = Number(vars.x);
         return { value: v, exact: Number.isInteger(v) ? makeRational(v, 1) : null };
       }
+      if (Object.prototype.hasOwnProperty.call(vars, name)) {
+        const v = vars[name];
+        if (v instanceof Complex) {
+          if (Math.abs(v.im) > 1e-12) throw new Error('Math ERROR');
+          return { value: v.re, exact: null };
+        }
+        return { value: Number(v), exact: Number.isInteger(Number(v)) ? makeRational(Number(v), 1) : null };
+      }
       const upper = name.toUpperCase();
       if (Object.prototype.hasOwnProperty.call(vars, upper)) {
         const v = vars[upper];
@@ -495,8 +550,10 @@ export function evalRealAST(node, ctx = {}) {
         }
         return { value: Number(v), exact: Number.isInteger(Number(v)) ? makeRational(Number(v), 1) : null };
       }
-      if (name === 'i') throw new Error('Syntax ERROR');
-      return { value: 0, exact: makeRational(0, 1) };
+      if (KNOWN_VAR_SET.has(upper)) {
+        return { value: 0, exact: makeRational(0, 1) };
+      }
+      throw new Error('Syntax ERROR');
     }
 
     case 'NEG': {
@@ -569,10 +626,12 @@ export function evalRealAST(node, ctx = {}) {
           const x = r.value;
           if (n === 0) throw new Error('Math ERROR');
           if (x < 0 && Number.isInteger(n) && Math.abs(n) % 2 === 1) {
-            return { value: -Math.pow(-x, 1 / n), exact: null };
+            const val = snapNearInteger(-Math.pow(-x, 1 / n));
+            return { value: val, exact: Number.isInteger(val) ? makeRational(val, 1) : null };
           }
           if (x < 0) throw new Error('Math ERROR');
-          return { value: Math.pow(x, 1 / n), exact: null };
+          const val = snapNearInteger(Math.pow(x, 1 / n));
+          return { value: val, exact: Number.isInteger(val) ? makeRational(val, 1) : null };
         }
         case 'nPr': {
           const v = nPr(l.value, r.value);
@@ -618,15 +677,17 @@ export function evalRealAST(node, ctx = {}) {
         }
         case 'asin':
         case 'sin⁻¹': {
-          if (x < -1 || x > 1) throw new Error('Math ERROR');
-          const rad = Math.asin(x);
-          return { value: radToAngle(rad, angleMode), exact: exactInvTrig('asin', x, angleMode) };
+          if (x < -1 - 1e-12 || x > 1 + 1e-12) throw new Error('Math ERROR');
+          const clamped = Math.max(-1, Math.min(1, x));
+          const rad = Math.asin(clamped);
+          return { value: radToAngle(rad, angleMode), exact: exactInvTrig('asin', clamped, angleMode) };
         }
         case 'acos':
         case 'cos⁻¹': {
-          if (x < -1 || x > 1) throw new Error('Math ERROR');
-          const rad = Math.acos(x);
-          return { value: radToAngle(rad, angleMode), exact: exactInvTrig('acos', x, angleMode) };
+          if (x < -1 - 1e-12 || x > 1 + 1e-12) throw new Error('Math ERROR');
+          const clamped = Math.max(-1, Math.min(1, x));
+          const rad = Math.acos(clamped);
+          return { value: radToAngle(rad, angleMode), exact: exactInvTrig('acos', clamped, angleMode) };
         }
         case 'atan':
         case 'tan⁻¹': {
@@ -640,8 +701,9 @@ export function evalRealAST(node, ctx = {}) {
         case 'sinh⁻¹': return { value: Math.asinh(x), exact: x === 0 ? makeRational(0, 1) : null };
         case 'acosh':
         case 'cosh⁻¹': {
-          if (x < 1) throw new Error('Math ERROR');
-          return { value: Math.acosh(x), exact: x === 1 ? makeRational(0, 1) : null };
+          if (x < 1 - 1e-12) throw new Error('Math ERROR');
+          const clamped = Math.max(1, x);
+          return { value: Math.acosh(clamped), exact: clamped === 1 ? makeRational(0, 1) : null };
         }
         case 'atanh':
         case 'tanh⁻¹': {
@@ -654,10 +716,11 @@ export function evalRealAST(node, ctx = {}) {
             const base = args[0].value;
             const valArg = args[1].value;
             if (base <= 0 || base === 1 || valArg <= 0) throw new Error('Math ERROR');
-            return { value: Math.log(valArg) / Math.log(base), exact: null };
+            const val = snapNearInteger(Math.log(valArg) / Math.log(base));
+            return { value: val, exact: Number.isInteger(val) ? makeRational(val, 1) : null };
           }
           if (x <= 0) throw new Error('Math ERROR');
-          const val = Math.log10(x);
+          const val = snapNearInteger(Math.log10(x));
           return { value: val, exact: Number.isInteger(val) ? makeRational(val, 1) : null };
         }
         case 'logBase': {
@@ -665,7 +728,7 @@ export function evalRealAST(node, ctx = {}) {
           const base = args[0].value;
           const valArg = args[1].value;
           if (base <= 0 || base === 1 || valArg <= 0) throw new Error('Math ERROR');
-          const val = Math.log(valArg) / Math.log(base);
+          const val = snapNearInteger(Math.log(valArg) / Math.log(base));
           return { value: val, exact: Number.isInteger(val) ? makeRational(val, 1) : null };
         }
         case 'ln': {
@@ -679,7 +742,7 @@ export function evalRealAST(node, ctx = {}) {
           return { value: val, exact: sqrtExact(ex0) };
         }
         case 'cbrt': {
-          const val = Math.cbrt(x);
+          const val = snapNearInteger(Math.cbrt(x));
           return { value: val, exact: Number.isInteger(val) ? makeRational(val, 1) : null };
         }
         case 'root': {
@@ -689,8 +752,9 @@ export function evalRealAST(node, ctx = {}) {
           if (n === 0 || (v < 0 && (!Number.isInteger(n) || Math.abs(n) % 2 === 0))) {
             throw new Error('Math ERROR');
           }
-          const res = v < 0 ? -Math.pow(-v, 1 / n) : Math.pow(v, 1 / n);
-          return { value: res, exact: null };
+          const rawRes = v < 0 ? -Math.pow(-v, 1 / n) : Math.pow(v, 1 / n);
+          const val = snapNearInteger(rawRes);
+          return { value: val, exact: Number.isInteger(val) ? makeRational(val, 1) : null };
         }
         case 'abs': {
           return { value: Math.abs(x), exact: x < 0 ? negExact(ex0) : ex0 };
@@ -710,12 +774,33 @@ export function evalRealAST(node, ctx = {}) {
         case 'Pol': {
           if (args.length !== 2) throw new Error('Syntax ERROR');
           const r = Math.hypot(args[0].value, args[1].value);
-          return { value: r, exact: null };
+          const theta = radToAngle(Math.atan2(args[1].value, args[0].value), angleMode);
+          if (ctx.vars) {
+            ctx.vars.X = r;
+            ctx.vars.Y = theta;
+          }
+          return {
+            value: r,
+            exact: null,
+            auxDisplay: `r=${formatDecimal(r)}, θ=${formatDecimal(theta)}`,
+          };
         }
         case 'Rec': {
           if (args.length !== 2) throw new Error('Syntax ERROR');
           const rad = angleToRad(args[1].value, angleMode);
-          return { value: args[0].value * Math.cos(rad), exact: null };
+          const rx = args[0].value * Math.cos(rad);
+          const ry = args[0].value * Math.sin(rad);
+          const cleanRx = Math.abs(rx) < 1e-15 ? 0 : rx;
+          const cleanRy = Math.abs(ry) < 1e-15 ? 0 : ry;
+          if (ctx.vars) {
+            ctx.vars.X = cleanRx;
+            ctx.vars.Y = cleanRy;
+          }
+          return {
+            value: cleanRx,
+            exact: null,
+            auxDisplay: `x=${formatDecimal(cleanRx)}, y=${formatDecimal(cleanRy)}`,
+          };
         }
         default:
           throw new Error('Syntax ERROR');
@@ -741,10 +826,14 @@ export function evalComplexAST(node, ctx = {}) {
     case 'VAR': {
       const name = node.name;
       if (name === 'i') return new Complex(0, 1);
-      if (name === 'pi') return new Complex(Math.PI, 0);
+      if (name === 'pi' || name === 'PI' || name === 'Pi') return new Complex(Math.PI, 0);
       if (name === 'e') return new Complex(Math.E, 0);
       if (name === 'Ans' || name === 'ans') {
         const v = vars.Ans ?? 0;
+        return v instanceof Complex ? v : new Complex(Number(v), 0);
+      }
+      if (Object.prototype.hasOwnProperty.call(vars, name)) {
+        const v = vars[name];
         return v instanceof Complex ? v : new Complex(Number(v), 0);
       }
       const upper = name.toUpperCase();
@@ -752,11 +841,25 @@ export function evalComplexAST(node, ctx = {}) {
         const v = vars[upper];
         return v instanceof Complex ? v : new Complex(Number(v), 0);
       }
-      return new Complex(0, 0);
+      if (KNOWN_VAR_SET.has(upper)) {
+        return new Complex(0, 0);
+      }
+      throw new Error('Syntax ERROR');
     }
 
     case 'NEG':
       return evalComplexAST(node.arg, ctx).neg();
+
+    case 'DMS': {
+      const d = evalComplexAST(node.deg, ctx);
+      const m = evalComplexAST(node.min, ctx);
+      const s = evalComplexAST(node.sec, ctx);
+      if (Math.abs(d.im) > 1e-12 || Math.abs(m.im) > 1e-12 || Math.abs(s.im) > 1e-12) {
+        throw new Error('Math ERROR');
+      }
+      const sign = d.re < 0 ? -1 : 1;
+      return new Complex(sign * (Math.abs(d.re) + m.re / 60 + s.re / 3600), 0);
+    }
 
     case 'POSTFIX': {
       const z = evalComplexAST(node.arg, ctx);
@@ -788,6 +891,18 @@ export function evalComplexAST(node, ctx = {}) {
           if (Math.abs(l.im) > 1e-12 || Math.abs(r.im) > 1e-12) throw new Error('Math ERROR');
           return Complex.fromPolar(l.re, r.re, angleMode);
         }
+        case 'NROOT': {
+          if (Math.abs(l.im) > 1e-12 || l.re === 0) throw new Error('Math ERROR');
+          return r.pow(new Complex(1 / l.re, 0));
+        }
+        case 'nPr': {
+          if (Math.abs(l.im) > 1e-12 || Math.abs(r.im) > 1e-12) throw new Error('Math ERROR');
+          return new Complex(nPr(l.re, r.re), 0);
+        }
+        case 'nCr': {
+          if (Math.abs(l.im) > 1e-12 || Math.abs(r.im) > 1e-12) throw new Error('Math ERROR');
+          return new Complex(nCr(l.re, r.re), 0);
+        }
         default:
           throw new Error('Math ERROR');
       }
@@ -803,10 +918,24 @@ export function evalComplexAST(node, ctx = {}) {
         case 'Im': return new Complex(z.im, 0);
         case 'abs': return new Complex(z.abs(), 0);
         case 'sqrt': return z.sqrt();
+        case 'cbrt': {
+          if (Math.abs(z.im) < 1e-12) return new Complex(snapNearInteger(Math.cbrt(z.re)), 0);
+          return z.pow(new Complex(1 / 3, 0));
+        }
         case 'exp': return z.exp();
         case 'ln': return z.ln();
         case 'log':
-        case 'log10': return z.ln().div(new Complex(Math.LN10, 0));
+        case 'log10': {
+          if (args.length === 2) return args[1].ln().div(args[0].ln());
+          return z.ln().div(new Complex(Math.LN10, 0));
+        }
+        case 'logBase': {
+          if (args.length !== 2) throw new Error('Syntax ERROR');
+          return args[1].ln().div(args[0].ln());
+        }
+        case 'round': {
+          return new Complex(Math.round(z.re), Math.round(z.im));
+        }
         case 'sin': {
           // Respect angle mode for real argument; standard complex radian extension
           if (Math.abs(z.im) < 1e-12) return new Complex(Math.sin(angleToRad(z.re, angleMode)), 0);
@@ -817,8 +946,42 @@ export function evalComplexAST(node, ctx = {}) {
           return z.cos();
         }
         case 'tan': {
-          if (Math.abs(z.im) < 1e-12) return new Complex(Math.tan(angleToRad(z.re, angleMode)), 0);
+          if (Math.abs(z.im) < 1e-12) {
+            const rad = angleToRad(z.re, angleMode);
+            const deg = (rad * 180) / Math.PI;
+            const mod180 = ((deg % 180) + 180) % 180;
+            if (Math.abs(mod180 - 90) < 1e-11) throw new Error('Math ERROR');
+            return new Complex(Math.tan(rad), 0);
+          }
           return z.tan();
+        }
+        case 'asin':
+        case 'sin⁻¹': {
+          if (Math.abs(z.im) < 1e-12 && z.re >= -1 - 1e-12 && z.re <= 1 + 1e-12) {
+            return new Complex(radToAngle(Math.asin(Math.max(-1, Math.min(1, z.re))), angleMode), 0);
+          }
+          // Complex arcsin(z) = -i * ln(i*z + sqrt(1 - z^2)) in radians
+          const iz = new Complex(0, 1).mul(z);
+          const rootTerm = new Complex(1, 0).sub(z.mul(z)).sqrt();
+          return new Complex(0, -1).mul(iz.add(rootTerm).ln());
+        }
+        case 'acos':
+        case 'cos⁻¹': {
+          if (Math.abs(z.im) < 1e-12 && z.re >= -1 - 1e-12 && z.re <= 1 + 1e-12) {
+            return new Complex(radToAngle(Math.acos(Math.max(-1, Math.min(1, z.re))), angleMode), 0);
+          }
+          const rootTerm = new Complex(1, 0).sub(z.mul(z)).sqrt();
+          return new Complex(0, -1).mul(z.add(new Complex(0, 1).mul(rootTerm)).ln());
+        }
+        case 'atan':
+        case 'tan⁻¹': {
+          if (Math.abs(z.im) < 1e-12) {
+            return new Complex(radToAngle(Math.atan(z.re), angleMode), 0);
+          }
+          const iz = new Complex(0, 1).mul(z);
+          const num = new Complex(1, 0).sub(iz);
+          const den = new Complex(1, 0).add(iz);
+          return new Complex(0, 0.5).mul(num.div(den).ln());
         }
         case 'sinh': return z.sinh();
         case 'cosh': return z.cosh();
@@ -842,6 +1005,7 @@ export function evaluateExpression(expr, { mode = 'COMP', angleMode = 'DEG', var
 
   if (mode === 'CMPLX') {
     const z = evalComplexAST(ast, { angleMode, vars });
+    if (!Number.isFinite(z.re) || !Number.isFinite(z.im)) throw new Error('Math ERROR');
     const isPolar = cmplxFormatHint === 'POLAR';
     const rectStr = z.formatRect({ exact: preferExact });
     const polarStr = z.formatPolar(angleMode, { exact: preferExact });
@@ -859,6 +1023,18 @@ export function evaluateExpression(expr, { mode = 'COMP', angleMode = 'DEG', var
 
   const res = evalRealAST(ast, { angleMode, vars });
   if (!Number.isFinite(res.value)) throw new Error('Math ERROR');
+
+  if (res.auxDisplay) {
+    return {
+      mode: 'COMP',
+      value: res.value,
+      exact: null,
+      exactDisplay: res.auxDisplay,
+      decimalDisplay: res.auxDisplay,
+      hasExactDiff: false,
+      compact: true,
+    };
+  }
 
   // If symbolic propagation didn't yield an exact form, check if it's a clean integer/simple rational
   let exactObj = res.exact;

@@ -230,7 +230,9 @@ export function evaluateMatrixVectorExpr(expr, store, angleMode = 'DEG') {
     if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(s[i + 1] || ''))) {
       let num = '';
       while (i < s.length && /[0-9.]/.test(s[i])) num += s[i++];
-      tokens.push({ type: 'NUM', value: Number(num) });
+      const val = Number(num);
+      if (Number.isNaN(val)) throw new Error('Syntax ERROR');
+      tokens.push({ type: 'NUM', value: val });
       continue;
     }
     if (s.startsWith('⁻¹', i)) { tokens.push({ type: 'POST', value: 'INV' }); i += 2; continue; }
@@ -271,37 +273,50 @@ export function evaluateMatrixVectorExpr(expr, store, angleMode = 'DEG') {
     return left;
   }
 
+  function applyMul(left, right) {
+    if (typeof left === 'number' && typeof right === 'number') return left * right;
+    if (typeof left === 'number' && right.kind === 'matrix') return scaleMatrix(right, left);
+    if (left.kind === 'matrix' && typeof right === 'number') return scaleMatrix(left, right);
+    if (typeof left === 'number' && right.kind === 'vector') return scaleVector(right, left);
+    if (left.kind === 'vector' && typeof right === 'number') return scaleVector(left, right);
+    if (left.kind === 'matrix' && right.kind === 'matrix') return mulMatrix(left, right);
+    if (left.kind === 'vector' && right.kind === 'vector') return crossVector(left, right);
+    throw new Error('Dimension ERROR');
+  }
+
   function parseMul() {
     let left = parseUnary();
-    while (peek() && peek().type === 'OP' && (peek().value === 'MUL' || peek().value === 'DOT' || peek().value === 'DIV')) {
-      const op = consume().value;
-      const right = parseUnary();
-      if (op === 'DOT') {
-        if (left.kind === 'vector' && right.kind === 'vector') left = dotVector(left, right);
-        else throw new Error('Dimension ERROR');
-      } else if (op === 'DIV') {
-        if (typeof right !== 'number' || right === 0) throw new Error('Math ERROR');
-        if (typeof left === 'number') left = left / right;
-        else if (left.kind === 'matrix') left = scaleMatrix(left, 1 / right);
-        else if (left.kind === 'vector') left = scaleVector(left, 1 / right);
+    while (peek()) {
+      const tok = peek();
+      if (tok.type === 'OP' && (tok.value === 'MUL' || tok.value === 'DOT' || tok.value === 'DIV')) {
+        const op = consume().value;
+        const right = parseUnary();
+        if (op === 'DOT') {
+          if (left.kind === 'vector' && right.kind === 'vector') left = dotVector(left, right);
+          else throw new Error('Dimension ERROR');
+        } else if (op === 'DIV') {
+          if (typeof right !== 'number' || right === 0) throw new Error('Math ERROR');
+          if (typeof left === 'number') left = left / right;
+          else if (left.kind === 'matrix') left = scaleMatrix(left, 1 / right);
+          else if (left.kind === 'vector') left = scaleVector(left, 1 / right);
+        } else {
+          left = applyMul(left, right);
+        }
+      } else if (tok.type === 'ID' || tok.type === 'LP') {
+        const right = parseUnary();
+        left = applyMul(left, right);
       } else {
-        if (typeof left === 'number' && typeof right === 'number') left = left * right;
-        else if (typeof left === 'number' && right.kind === 'matrix') left = scaleMatrix(right, left);
-        else if (left.kind === 'matrix' && typeof right === 'number') left = scaleMatrix(left, right);
-        else if (typeof left === 'number' && right.kind === 'vector') left = scaleVector(right, left);
-        else if (left.kind === 'vector' && typeof right === 'number') left = scaleVector(left, right);
-        else if (left.kind === 'matrix' && right.kind === 'matrix') left = mulMatrix(left, right);
-        else if (left.kind === 'vector' && right.kind === 'vector') left = crossVector(left, right);
-        else throw new Error('Dimension ERROR');
+        break;
       }
     }
     return left;
   }
 
   function parseUnary() {
-    if (peek() && peek().type === 'OP' && peek().value === '-') {
-      consume();
+    if (peek() && peek().type === 'OP' && (peek().value === '-' || peek().value === '+')) {
+      const op = consume().value;
       const v = parseUnary();
+      if (op === '+') return v;
       if (typeof v === 'number') return -v;
       if (v.kind === 'matrix') return scaleMatrix(v, -1);
       if (v.kind === 'vector') return scaleVector(v, -1);

@@ -18,12 +18,19 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer((req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
+  let urlPath = (req.url || '/').split('?')[0];
+  try {
+    urlPath = decodeURIComponent(urlPath);
+  } catch {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
   let relPath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
   relPath = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '');
-  const fullPath = path.join(__dirname, relPath);
+  const fullPath = path.resolve(__dirname, relPath);
 
-  if (!fullPath.startsWith(__dirname)) {
+  if (fullPath !== __dirname && !fullPath.startsWith(__dirname + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;

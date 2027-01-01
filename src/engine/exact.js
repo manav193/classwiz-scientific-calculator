@@ -403,16 +403,17 @@ export function formatDMS(degVal) {
   let d = Math.floor(abs);
   const remM = (abs - d) * 60;
   let m = Math.floor(remM + 1e-11);
-  let s = (remM - m) * 60;
-  if (s >= 59.999999) {
-    s = 0;
+  let s = Math.max(0, (remM - m) * 60);
+  let sRounded = Number(s.toFixed(2));
+  if (sRounded >= 60) {
+    sRounded = 0;
     m += 1;
   }
   if (m >= 60) {
     m -= 60;
     d += 1;
   }
-  const sRounded = Number(s.toFixed(2));
+  if (Object.is(sRounded, -0)) sRounded = 0;
   return `${sign}${d}°${m}'${sRounded}"`;
 }
 
@@ -463,19 +464,28 @@ export function exactTrigDeg(fn, deg) {
 export function exactInvTrig(fn, x, angleMode) {
   if (!Number.isFinite(x)) return null;
   const candidates = [];
-  if (fn === 'asin' || fn === 'acos') {
+  if (fn === 'asin') {
     if (x < -1 - 1e-12 || x > 1 + 1e-12) return null;
-    const degList = [0, 30, 45, 60, 90, -30, -45, -60, -90, 120, 135, 150, 180];
+    const degList = [0, 15, 30, 45, 60, 75, 90, -15, -30, -45, -60, -75, -90];
     for (const d of degList) {
       const rad = (d * Math.PI) / 180;
-      const val = fn === 'asin' ? Math.sin(rad) : Math.cos(rad);
-      if (Math.abs(val - x) < 1e-11) {
+      if (Math.abs(Math.sin(rad) - x) < 1e-11) {
+        candidates.push(d);
+        break;
+      }
+    }
+  } else if (fn === 'acos') {
+    if (x < -1 - 1e-12 || x > 1 + 1e-12) return null;
+    const degList = [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180];
+    for (const d of degList) {
+      const rad = (d * Math.PI) / 180;
+      if (Math.abs(Math.cos(rad) - x) < 1e-11) {
         candidates.push(d);
         break;
       }
     }
   } else if (fn === 'atan') {
-    const degList = [0, 30, 45, 60, -30, -45, -60, 15, -15, 75, -75];
+    const degList = [0, 15, 30, 45, 60, 75, -15, -30, -45, -60, -75];
     for (const d of degList) {
       const rad = (d * Math.PI) / 180;
       if (Math.abs(Math.tan(rad) - x) < 1e-11) {

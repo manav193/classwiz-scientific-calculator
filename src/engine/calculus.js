@@ -62,7 +62,8 @@ function gk15Panel(f, a, b) {
 function adaptiveGK(f, a, b, tol, depth, maxDepth) {
   const { integral, err } = gk15Panel(f, a, b);
   if (!Number.isFinite(integral)) throw new Error('Math ERROR');
-  if (err <= tol || depth >= maxDepth || Math.abs(b - a) < 1e-14) {
+  const effTol = Math.max(tol, 1e-10 * Math.abs(integral));
+  if (err <= effTol || depth >= maxDepth || Math.abs(b - a) < 1e-14) {
     return { value: integral, error: err };
   }
   const mid = 0.5 * (a + b);
@@ -93,26 +94,37 @@ export function differentiateAt(expr, x0, { angleMode = 'DEG', vars = {} } = {})
   if (!Number.isFinite(x0)) throw new Error('Math ERROR');
   const f = compileFunctionX(expr, angleMode, vars);
   const scale = Math.max(1, Math.abs(x0));
-  const h = scale * 1e-4;
 
-  // Central difference at h and h/2 + Richardson extrapolation (O(h^4) -> O(h^6) via 5-point stencil)
-  const d1 = (f(x0 + h) - f(x0 - h)) / (2 * h);
-  const h2 = h / 2;
-  const d2 = (f(x0 + h2) - f(x0 - h2)) / (2 * h2);
-  const richardson1 = (4 * d2 - d1) / 3;
-
-  // 5-point stencil for ultra-high accuracy
-  const h5 = scale * 1e-3;
-  const d5 = (-f(x0 + 2 * h5) + 8 * f(x0 + h5) - 8 * f(x0 - h5) + f(x0 - 2 * h5)) / (12 * h5);
-  const h5Half = h5 / 2;
-  const d5Half = (-f(x0 + 2 * h5Half) + 8 * f(x0 + h5Half) - 8 * f(x0 - h5Half) + f(x0 - 2 * h5Half)) / (12 * h5Half);
-  const val = (16 * d5Half - d5) / 15;
-
-  if (!Number.isFinite(val)) {
-    if (Number.isFinite(richardson1)) return Math.abs(richardson1) < 1e-12 ? 0 : richardson1;
-    throw new Error('Math ERROR');
+  // Try 5-point Richardson-extrapolated stencil first for O(h^6) accuracy
+  try {
+    const h5 = scale * 1e-3;
+    const d5 = (-f(x0 + 2 * h5) + 8 * f(x0 + h5) - 8 * f(x0 - h5) + f(x0 - 2 * h5)) / (12 * h5);
+    const h5Half = h5 / 2;
+    const d5Half = (-f(x0 + 2 * h5Half) + 8 * f(x0 + h5Half) - 8 * f(x0 - h5Half) + f(x0 - 2 * h5Half)) / (12 * h5Half);
+    const val = (16 * d5Half - d5) / 15;
+    if (Number.isFinite(val)) {
+      return Math.abs(val) < 1e-11 ? 0 : val;
+    }
+  } catch {
+    // Fall back to progressively smaller central-difference step sizes near domain boundaries
   }
-  return Math.abs(val) < 1e-11 ? 0 : val;
+
+  for (const relH of [1e-4, 1e-5, 1e-6, 1e-7]) {
+    try {
+      const h = scale * relH;
+      const d1 = (f(x0 + h) - f(x0 - h)) / (2 * h);
+      const h2 = h / 2;
+      const d2 = (f(x0 + h2) - f(x0 - h2)) / (2 * h2);
+      const richardson = (4 * d2 - d1) / 3;
+      if (Number.isFinite(richardson)) {
+        return Math.abs(richardson) < 1e-11 ? 0 : richardson;
+      }
+    } catch {
+      // Try smaller step
+    }
+  }
+
+  throw new Error('Math ERROR');
 }
 
 export function generateFunctionTable(exprF, exprG, start, end, step, { angleMode = 'DEG', vars = {} } = {}) {

@@ -66,10 +66,12 @@ export function evaluateBaseN(expr, base = 'DEC') {
       if (['AND', 'OR', 'XOR', 'XNOR', 'NOT', 'NEG'].includes(word)) {
         tokens.push({ type: 'KW', value: word });
       } else {
-        // Explicit prefix support: 0X, 0B, 0O
+        // Explicit prefix support: 0X (hex), 0O (oct), and 0B (bin when not in HEX where 0B... is valid hex)
         if (word.startsWith('0X') && word.length > 2) {
           tokens.push({ type: 'NUM', value: parseBaseNLiteral(word.slice(2), 'HEX') });
-        } else if (word.startsWith('0B') && word.length > 2) {
+        } else if (word.startsWith('0O') && word.length > 2) {
+          tokens.push({ type: 'NUM', value: parseBaseNLiteral(word.slice(2), 'OCT') });
+        } else if (base !== 'HEX' && word.startsWith('0B') && word.length > 2) {
           tokens.push({ type: 'NUM', value: parseBaseNLiteral(word.slice(2), 'BIN') });
         } else {
           tokens.push({ type: 'NUM', value: parseBaseNLiteral(word, base) });

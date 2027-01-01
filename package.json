@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "serve": "node server.js",
-    "test:e2e": "playwright test"
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:e2e"
   },
   "devDependencies": {
     "@playwright/test": "^1.51.0"

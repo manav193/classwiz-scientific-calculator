@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark light" />
   <meta name="theme-color" content="#151b24" />
   <meta name="description" content="Casio fx-991EX ClassWiz-inspired Engineering & Student Scientific Calculator PWA" />
   <title>ClassWiz fx-991EX Pro — Engineering Scientific Calculator</title>
@@ -17,19 +18,19 @@
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">fx</span>
         <div class="brand-text">
-          <span class="brand-title">CLASSWIZ <span class="brand-model">fx-991EX</span></span>
+          <h1 class="brand-title">CLASSWIZ <span class="brand-model">fx-991EX</span></h1>
           <span class="brand-sub">ENGINEERING &amp; SCIENTIFIC</span>
         </div>
       </div>
 
       <div class="topbar-actions">
         <button type="button" id="btn-mode-menu" class="pill-btn pill-primary" aria-haspopup="dialog" aria-controls="mode-modal">
-          <span class="icon">☰</span>
+          <span class="icon" aria-hidden="true">☰</span>
           <span id="current-mode-pill">COMP</span>
         </button>
-        <button type="button" id="btn-vars" class="pill-btn" title="Variables (A-F, X, Y, M)">STO/VAR</button>
-        <button type="button" id="btn-theme" class="pill-btn" title="Toggle Dark/Light Chassis" aria-label="Toggle theme">◐</button>
-        <button type="button" id="btn-tape-toggle" class="pill-btn" title="Calculation Tape / History" aria-expanded="false">
+        <button type="button" id="btn-vars" class="pill-btn" aria-haspopup="dialog" aria-controls="var-modal" title="Variables (A-F, X, Y, M)">STO/VAR</button>
+        <button type="button" id="btn-theme" class="pill-btn" title="Switch to light theme" aria-label="Switch to light theme">◐</button>
+        <button type="button" id="btn-tape-toggle" class="pill-btn" title="Calculation Tape / History" aria-controls="tape-sidebar" aria-expanded="true">
           Tape <span id="tape-count" class="badge-count">0</span>
         </button>
       </div>
@@ -63,7 +64,7 @@
                 <span id="ind-mem" class="lcd-ind ind-mem">M</span>
               </div>
               <div class="lcd-badges-right">
-                <button type="button" id="btn-sd-badge" class="lcd-ind-btn ind-sd" title="Toggle Exact / Decimal (S⇔D)">S⇔D</button>
+                <button type="button" id="btn-sd-badge" class="lcd-ind-btn ind-sd" aria-pressed="false" title="Toggle Exact / Decimal (S⇔D)">S⇔D</button>
               </div>
             </div>
 
@@ -84,7 +85,7 @@
             <!-- Lower Result Line -->
             <div class="lcd-result-row">
               <span id="lcd-result-prefix" class="lcd-result-prefix"></span>
-              <div id="lcd-result-display" class="lcd-result-display" data-testid="lcd-result" aria-live="polite">0</div>
+              <div id="lcd-result-display" class="lcd-result-display" data-testid="lcd-result" aria-live="polite" aria-atomic="true">0</div>
             </div>
           </div>
         </div>
@@ -100,8 +101,8 @@
           <!-- Top Control & Navigation Cluster -->
           <div class="control-cluster">
             <div class="control-left">
-              <button type="button" class="key key-shift" data-action="SHIFT">SHIFT</button>
-              <button type="button" class="key key-alpha" data-action="ALPHA">ALPHA</button>
+              <button type="button" class="key key-shift" data-action="SHIFT" aria-pressed="false">SHIFT</button>
+              <button type="button" class="key key-alpha" data-action="ALPHA" aria-pressed="false">ALPHA</button>
               <button type="button" class="key key-func-top" data-action="MODE">MODE</button>
               <button type="button" class="key key-func-top" data-action="DRG">
                 <span class="sub-shift">DRG▶</span>
@@ -109,11 +110,11 @@
               </button>
             </div>
             <div class="dpad" role="group" aria-label="Cursor and History Navigation">
-              <button type="button" class="dpad-btn dpad-up" data-action="HIST_PREV" title="Previous Expression">▲</button>
-              <button type="button" class="dpad-btn dpad-left" data-action="CURSOR_LEFT" title="Cursor Left">◀</button>
-              <button type="button" class="dpad-btn dpad-center" data-action="EVAL" title="Execute">=</button>
-              <button type="button" class="dpad-btn dpad-right" data-action="CURSOR_RIGHT" title="Cursor Right">▶</button>
-              <button type="button" class="dpad-btn dpad-down" data-action="HIST_NEXT" title="Next Expression">▼</button>
+              <button type="button" class="dpad-btn dpad-up" data-action="HIST_PREV" title="Previous Expression" aria-label="Previous expression">▲</button>
+              <button type="button" class="dpad-btn dpad-left" data-action="CURSOR_LEFT" title="Cursor Left" aria-label="Move cursor left">◀</button>
+              <button type="button" class="dpad-btn dpad-center" data-action="EVAL" title="Execute" aria-label="Evaluate expression">=</button>
+              <button type="button" class="dpad-btn dpad-right" data-action="CURSOR_RIGHT" title="Cursor Right" aria-label="Move cursor right">▶</button>
+              <button type="button" class="dpad-btn dpad-down" data-action="HIST_NEXT" title="Next Expression" aria-label="Next expression">▼</button>
             </div>
           </div>
 
@@ -130,7 +131,7 @@
         <div class="tape-header">
           <div>
             <h2>Calculation Tape</h2>
-            <p class="tape-sub">Click any result to reuse</p>
+            <p class="tape-sub">Click any expression or result to reuse</p>
           </div>
           <button type="button" id="btn-tape-close" class="icon-btn mobile-only" aria-label="Close Tape">✕</button>
         </div>
@@ -148,15 +149,15 @@
     </main>
   </div>
 
-  <!-- Mode Switcher Modal / Drawer -->
-  <div id="mode-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mode-modal-title">
+  <!-- Mode Switcher Modal Dialog -->
+  <dialog id="mode-modal" class="modal-dialog" closedby="any" aria-labelledby="mode-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="mode-modal-title">ClassWiz Mode Menu</h2>
+        <h1 id="mode-modal-title">ClassWiz Mode Menu</h1>
         <button type="button" id="btn-mode-close" class="icon-btn" aria-label="Close Mode Menu">✕</button>
       </div>
       <div class="mode-grid">
-        <button type="button" class="mode-tile" data-mode="COMP">
+        <button type="button" class="mode-tile active" data-mode="COMP">
           <span class="mode-num">1</span>
           <span class="mode-name">COMP</span>
           <span class="mode-desc">Standard, Trig, Surds, S⇔D</span>
@@ -188,19 +189,22 @@
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 
-  <!-- Variable Memory Inspector / STO Modal -->
-  <div id="var-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="var-modal-title">
+  <!-- Variable Memory Inspector / STO Modal Dialog -->
+  <dialog id="var-modal" class="modal-dialog" closedby="any" aria-labelledby="var-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="var-modal-title">Variable Memory (STO / RCL)</h2>
+        <h1 id="var-modal-title">Variable Memory (STO / RCL)</h1>
         <button type="button" id="btn-var-close" class="icon-btn" aria-label="Close Variables">✕</button>
       </div>
       <p class="modal-hint">Store current result into a variable or click RCL to insert it into the expression.</p>
       <div id="var-grid" class="var-grid"></div>
+      <div class="modal-footer">
+        <button type="button" id="btn-var-clear-all" class="mini-btn mini-danger">Clear All Variables</button>
+      </div>
     </div>
-  </div>
+  </dialog>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
