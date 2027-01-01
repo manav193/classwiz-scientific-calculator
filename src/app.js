@@ -22,6 +22,7 @@ const state = {
   stoMode: 'NONE', // NONE | STO | RCL
   expr: '',
   cursorPos: 0,
+  justEvaluated: false,
   lastResult: {
     mode: 'COMP',
     value: 0,
@@ -56,6 +57,7 @@ const indMode = document.getElementById('ind-mode');
 const indMem = document.getElementById('ind-mem');
 const btnAngleCycle = document.getElementById('btn-angle-cycle');
 const btnSdBadge = document.getElementById('btn-sd-badge');
+const btnTheme = document.getElementById('btn-theme');
 const currentModePill = document.getElementById('current-mode-pill');
 const contextStrip = document.getElementById('context-strip');
 const modePanel = document.getElementById('mode-panel');
@@ -78,6 +80,26 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2000);
 }
 
+function formatVarValue(v) {
+  if (v instanceof Complex) return v.formatRect();
+  return formatDecimal(Number(v) || 0);
+}
+
+function getStorableResultValue() {
+  if (state.lastResult.mode === 'CMPLX' && state.lastResult.complex) {
+    const z = state.lastResult.complex;
+    return Math.abs(z.im) < 1e-12 ? z.re : new Complex(z.re, z.im);
+  }
+  if (typeof state.lastResult.value === 'number' && Number.isFinite(state.lastResult.value)) {
+    return state.lastResult.value;
+  }
+  if (state.vars.Ans instanceof Complex) {
+    const z = state.vars.Ans;
+    return Math.abs(z.im) < 1e-12 ? z.re : new Complex(z.re, z.im);
+  }
+  return Number(state.vars.Ans) || 0;
+}
+
 function loadPersistedState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -87,8 +109,17 @@ function loadPersistedState() {
     if (['DEG', 'RAD', 'GRAD'].includes(saved.angleMode)) state.angleMode = saved.angleMode;
     if (saved.vars) {
       for (const k of VAR_NAMES) {
-        if (typeof saved.vars[k] === 'number' && Number.isFinite(saved.vars[k])) {
-          state.vars[k] = saved.vars[k];
+        const val = saved.vars[k];
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          state.vars[k] = val;
+        } else if (
+          val &&
+          typeof val === 'object' &&
+          val.__complex &&
+          Number.isFinite(val.re) &&
+          Number.isFinite(val.im)
+        ) {
+          state.vars[k] = new Complex(val.re, val.im);
         }
       }
     }
@@ -103,7 +134,10 @@ function loadPersistedState() {
 function savePersistedState() {
   try {
     const cleanVars = {};
-    for (const k of VAR_NAMES) cleanVars[k] = state.vars[k];
+    for (const k of VAR_NAMES) {
+      const v = state.vars[k];
+      cleanVars[k] = v instanceof Complex ? { __complex: true, re: v.re, im: v.im } : v;
+    }
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -120,6 +154,13 @@ function savePersistedState() {
 
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', state.theme);
+  const metaColorScheme = document.querySelector('meta[name="color-scheme"]');
+  if (metaColorScheme) {
+    metaColorScheme.setAttribute('content', state.theme);
+  }
+  const nextLabel = state.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  btnTheme.setAttribute('aria-label', nextLabel);
+  btnTheme.setAttribute('title', nextLabel);
 }
 
 function updateIndicators() {
@@ -131,14 +172,35 @@ function updateIndicators() {
   indMode.textContent = state.mode;
   currentModePill.textContent = state.mode;
   btnAngleCycle.textContent = state.angleMode;
-  indMem.classList.toggle('active', Math.abs(state.vars.M) > 1e-15);
+  const memActive = state.vars.M instanceof Complex
+    ? state.vars.M.abs() > 1e-15
+    : Math.abs(state.vars.M) > 1e-15;
+  indMem.classList.toggle('active', memActive);
 
   const shiftBtn = document.querySelector('[data-action="SHIFT"]');
   const alphaBtn = document.querySelector('[data-action="ALPHA"]');
-  if (shiftBtn) shiftBtn.classList.toggle('active-mod', state.shift);
-  if (alphaBtn) alphaBtn.classList.toggle('active-mod', state.alpha);
+  const hypBtn = document.querySelector('[data-key-id="hyp"]');
+  const stoBtn = document.querySelector('[data-key-id="sto"]');
+  if (shiftBtn) {
+    shiftBtn.classList.toggle('active-mod', state.shift);
+    shiftBtn.setAttribute('aria-pressed', String(state.shift));
+  }
+  if (alphaBtn) {
+    alphaBtn.classList.toggle('active-mod', state.alpha);
+    alphaBtn.setAttribute('aria-pressed', String(state.alpha));
+  }
+  if (hypBtn) {
+    hypBtn.classList.toggle('active-mod', state.hyp);
+    hypBtn.setAttribute('aria-pressed', String(state.hyp));
+  }
+  if (stoBtn) {
+    stoBtn.classList.toggle('active-mod', state.stoMode !== 'NONE');
+    stoBtn.setAttribute('aria-pressed', String(state.stoMode !== 'NONE'));
+  }
 
-  btnSdBadge.classList.toggle('active', Boolean(state.lastResult.showExact && state.lastResult.hasExactDiff));
+  const sdExactActive = Boolean(state.lastResult.showExact && state.lastResult.hasExactDiff);
+  btnSdBadge.classList.toggle('active', sdExactActive);
+  btnSdBadge.setAttribute('aria-pressed', String(sdExactActive));
 }
 
 function clearModifiers() {
@@ -152,9 +214,40 @@ function clearModifiers() {
 function syncExprFromInput() {
   state.expr = exprInput.value;
   state.cursorPos = exprInput.selectionStart ?? state.expr.length;
+  state.justEvaluated = false;
 }
 
-function insertAtCursor(text) {
+const CONTINUATION_TOKENS = new Set([
+  '+', '−', '×', '÷', '/', '^', '²', '³', '⁻¹', '!', '%', '×10^', ' nPr ', ' nCr ', 'ⁿ√', '∠',
+]);
+
+function insertAtCursor(text, { allowContinuation = true } = {}) {
+  if (state.justEvaluated && document.activeElement !== exprInput) {
+    state.justEvaluated = false;
+    if (allowContinuation && !state.lastResult.error && CONTINUATION_TOKENS.has(text)) {
+      const next = `Ans${text}`;
+      exprInput.value = next;
+      state.expr = next;
+      state.cursorPos = next.length;
+      try {
+        exprInput.setSelectionRange(next.length, next.length);
+      } catch {
+        // Ignore if hidden
+      }
+      return;
+    }
+    exprInput.value = text;
+    state.expr = text;
+    state.cursorPos = text.length;
+    try {
+      exprInput.setSelectionRange(text.length, text.length);
+    } catch {
+      // Ignore if hidden
+    }
+    return;
+  }
+
+  state.justEvaluated = false;
   const start = exprInput.selectionStart ?? state.expr.length;
   const end = exprInput.selectionEnd ?? start;
   const current = exprInput.value;
@@ -171,6 +264,7 @@ function insertAtCursor(text) {
 }
 
 function backspaceAtCursor() {
+  state.justEvaluated = false;
   const start = exprInput.selectionStart ?? exprInput.value.length;
   const end = exprInput.selectionEnd ?? start;
   const current = exprInput.value;
@@ -185,6 +279,7 @@ function backspaceAtCursor() {
 }
 
 function moveCursor(delta) {
+  state.justEvaluated = false;
   const pos = exprInput.selectionStart ?? exprInput.value.length;
   const next = Math.max(0, Math.min(exprInput.value.length, pos + delta));
   exprInput.focus();
@@ -254,14 +349,14 @@ function renderTape() {
       (item, idx) => `
     <div class="tape-entry" role="listitem" data-tape-idx="${idx}">
       <div class="tape-entry-meta">
-        <span class="tape-mode-tag">${item.mode}</span>
-        <span>${item.time}</span>
+        <span class="tape-mode-tag">${escapeHtml(item.mode)}</span>
+        <span>${escapeHtml(item.time)}</span>
       </div>
-      <div class="tape-expr">${escapeHtml(item.expr)}</div>
+      <button type="button" class="tape-expr" data-reuse-expr-idx="${idx}" title="Click to reload expression">${escapeHtml(item.expr)}</button>
       <div class="tape-res-row">
-        <div class="tape-res" data-reuse-idx="${idx}" title="Click to reuse result">= ${escapeHtml(item.result)}</div>
+        <button type="button" class="tape-res" data-reuse-idx="${idx}" title="Click to reuse result">= ${escapeHtml(item.result)}</button>
         <div class="tape-actions">
-          <button type="button" class="mini-btn" data-copy-idx="${idx}" title="Copy result">Copy</button>
+          <button type="button" class="mini-btn" data-copy-idx="${idx}" title="Copy result" aria-label="Copy result ${escapeHtml(item.result)}">Copy</button>
         </div>
       </div>
     </div>`
@@ -273,7 +368,8 @@ function escapeHtml(s) {
   return String(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function evaluateCurrentExpression() {
@@ -303,8 +399,10 @@ function evaluateCurrentExpression() {
         showExact: true,
         dmsActive: false,
         cmplxView,
+        compact: false,
         error: null,
       };
+      state.justEvaluated = true;
       renderResultDisplay();
       addToTape({
         mode: 'CMPLX',
@@ -324,8 +422,10 @@ function evaluateCurrentExpression() {
         hasExactDiff: res.hasExactDiff,
         showExact: true,
         dmsActive: false,
+        compact: Boolean(res.compact),
         error: null,
       };
+      state.justEvaluated = true;
       renderResultDisplay();
       addToTape({
         mode: 'COMP',
@@ -335,6 +435,7 @@ function evaluateCurrentExpression() {
     }
     savePersistedState();
   } catch (err) {
+    state.justEvaluated = false;
     state.lastResult = {
       ...state.lastResult,
       error: err.message || 'Syntax ERROR',
@@ -392,6 +493,7 @@ const modePanels = createModePanelsController(modePanel, {
     }
     exprInput.value = expr;
     state.expr = expr;
+    state.justEvaluated = true;
     state.lastResult = {
       mode,
       value: numericAns ?? display,
@@ -410,12 +512,13 @@ const modePanels = createModePanelsController(modePanel, {
   },
   publishError(expr, message) {
     exprInput.value = expr;
+    state.justEvaluated = false;
     state.lastResult = { ...state.lastResult, error: message };
     renderResultDisplay();
   },
   insertConstant(val, sym) {
     switchMode('COMP');
-    insertAtCursor(String(val));
+    insertAtCursor(String(val), { allowContinuation: false });
     showToast(`Inserted ${sym} = ${val}`);
   },
 });
@@ -433,6 +536,27 @@ function switchMode(newMode, subTab) {
     tile.classList.toggle('active', tile.dataset.mode === newMode);
   });
   updateIndicators();
+}
+
+function resetDisplayToZero() {
+  exprInput.value = '';
+  state.expr = '';
+  state.cursorPos = 0;
+  state.justEvaluated = false;
+  state.lastResult = {
+    mode: state.mode,
+    value: 0,
+    exact: null,
+    exactDisplay: '0',
+    decimalDisplay: '0',
+    hasExactDiff: false,
+    showExact: true,
+    dmsActive: false,
+    compact: false,
+    complex: null,
+    error: null,
+  };
+  renderResultDisplay();
 }
 
 function handleAction(action) {
@@ -470,6 +594,10 @@ function handleAction(action) {
       const order = ['DEG', 'RAD', 'GRAD'];
       state.angleMode = order[(order.indexOf(state.angleMode) + 1) % order.length];
       clearModifiers();
+      savePersistedState();
+      if (state.lastResult.mode === 'CMPLX' && state.lastResult.complex && state.lastResult.cmplxView === 'POLAR') {
+        renderResultDisplay();
+      }
       showToast(`Angle Unit: ${state.angleMode}`);
       return;
     }
@@ -483,29 +611,14 @@ function handleAction(action) {
       return;
     case 'AC':
       clearModifiers();
-      exprInput.value = '';
-      state.expr = '';
-      state.lastResult = {
-        mode: state.mode,
-        value: 0,
-        exact: null,
-        exactDisplay: '0',
-        decimalDisplay: '0',
-        hasExactDiff: false,
-        showExact: true,
-        dmsActive: false,
-        complex: null,
-        error: null,
-      };
-      renderResultDisplay();
+      resetDisplayToZero();
       return;
     case 'CLEAR_ALL':
       clearModifiers();
-      exprInput.value = '';
-      state.expr = '';
       for (const k of VAR_NAMES) state.vars[k] = 0;
       state.vars.Ans = 0;
       state.vars._AnsExact = null;
+      resetDisplayToZero();
       savePersistedState();
       showToast('Memory & Display Cleared');
       return;
@@ -533,24 +646,29 @@ function handleAction(action) {
       return;
     case 'DMS_KEY': {
       clearModifiers();
-      const val = exprInput.value;
-      const degCount = (val.match(/°/g) || []).length;
-      const minCount = (val.match(/'/g) || []).length;
+      const pos = exprInput.selectionStart ?? exprInput.value.length;
+      const beforeCursor = state.justEvaluated && document.activeElement !== exprInput
+        ? ''
+        : exprInput.value.slice(0, pos);
+      const seg = beforeCursor.split(/[+\-−×*÷/(,]/).pop() || '';
+      const degCount = (seg.match(/°/g) || []).length;
+      const minCount = (seg.match(/'/g) || []).length;
+      const secCount = (seg.match(/"/g) || []).length;
       if (degCount > minCount) insertAtCursor("'");
-      else if (minCount > (val.match(/"/g) || []).length) insertAtCursor('"');
+      else if (minCount > secCount) insertAtCursor('"');
       else insertAtCursor('°');
       return;
     }
     case 'TOGGLE_DMS':
       clearModifiers();
-      if (typeof state.lastResult.value === 'number') {
+      if (!state.lastResult.error && typeof state.lastResult.value === 'number') {
         state.lastResult.dmsActive = !state.lastResult.dmsActive;
         renderResultDisplay();
       }
       return;
     case 'ENG_FORMAT':
       clearModifiers();
-      if (typeof state.lastResult.value === 'number') {
+      if (!state.lastResult.error && typeof state.lastResult.value === 'number') {
         resultPrefix.textContent = 'ENG';
         resultDisplay.textContent = formatEngineering(state.lastResult.value);
       }
@@ -558,9 +676,11 @@ function handleAction(action) {
     case 'M_PLUS':
     case 'M_MINUS': {
       clearModifiers();
+      if (state.lastResult.error) return;
       const num = typeof state.lastResult.value === 'number' ? state.lastResult.value : Number(state.vars.Ans);
       if (Number.isFinite(num)) {
-        state.vars.M += action === 'M_PLUS' ? num : -num;
+        const currentM = typeof state.vars.M === 'number' ? state.vars.M : 0;
+        state.vars.M = currentM + (action === 'M_PLUS' ? num : -num);
         savePersistedState();
         updateIndicators();
         showToast(`M = ${formatDecimal(state.vars.M)}`);
@@ -613,12 +733,16 @@ function handleKeypadPress(def) {
   if (state.stoMode !== 'NONE' && def.alphaVar) {
     const vName = def.alphaVar;
     if (state.stoMode === 'STO') {
-      const val = typeof state.lastResult.value === 'number' ? state.lastResult.value : Number(state.vars.Ans) || 0;
+      if (state.lastResult.error) {
+        clearModifiers();
+        return;
+      }
+      const val = getStorableResultValue();
       state.vars[vName] = val;
       savePersistedState();
       resultPrefix.textContent = `→ ${vName}`;
-      resultDisplay.textContent = formatDecimal(val);
-      showToast(`Stored ${formatDecimal(val)} into ${vName}`);
+      resultDisplay.textContent = formatVarValue(val);
+      showToast(`Stored ${formatVarValue(val)} into ${vName}`);
     } else if (state.stoMode === 'RCL') {
       insertAtCursor(vName);
     }
@@ -675,31 +799,52 @@ function handleKeypadPress(def) {
 }
 
 function openModeModal() {
-  modeModal.classList.remove('hidden');
+  if (!modeModal.open) modeModal.showModal();
 }
 
 function closeModeModal() {
-  modeModal.classList.add('hidden');
+  if (modeModal.open) modeModal.close();
 }
 
-function openVarModal() {
+function renderVarModalGrid() {
   varGrid.innerHTML = VAR_NAMES.map((k) => {
     const v = state.vars[k];
     return `
       <div class="var-card">
         <div class="var-card-head"><span>${k}</span></div>
-        <div class="var-val">${formatDecimal(v)}</div>
+        <div class="var-val" title="${escapeHtml(formatVarValue(v))}">${escapeHtml(formatVarValue(v))}</div>
         <div class="var-btns">
-          <button type="button" data-var-sto="${k}">STO</button>
-          <button type="button" data-var-rcl="${k}">RCL</button>
+          <button type="button" data-var-sto="${k}" aria-label="Store into ${k}">STO</button>
+          <button type="button" data-var-rcl="${k}" aria-label="Recall ${k}">RCL</button>
         </div>
       </div>`;
   }).join('');
-  varModal.classList.remove('hidden');
+}
+
+function openVarModal() {
+  renderVarModalGrid();
+  if (!varModal.open) varModal.showModal();
 }
 
 function closeVarModal() {
-  varModal.classList.add('hidden');
+  if (varModal.open) varModal.close();
+}
+
+function installDialogLightDismissFallback() {
+  if ('closedBy' in HTMLDialogElement.prototype) return;
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = outside(e, dialog);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && outside(e, dialog)) dialog.close();
+    });
+  }
 }
 
 function downloadFile(filename, content, mime) {
@@ -715,6 +860,8 @@ function downloadFile(filename, content, mime) {
 }
 
 function initEvents() {
+  installDialogLightDismissFallback();
+
   // Top control cluster & D-pad
   document.querySelectorAll('[data-action]').forEach((btn) => {
     btn.addEventListener('click', () => handleAction(btn.dataset.action));
@@ -739,7 +886,7 @@ function initEvents() {
       if (state.lastResult.mode === 'CMPLX' && state.lastResult.complex && (trimmed === '' || trimmed.endsWith('▶r∠θ') || trimmed.endsWith('▶a+bi'))) {
         if (trimmed) {
           exprInput.value = trimmed.replace(/▶(r∠θ|a\+bi)$/, '') + directive;
-          syncExprFromInput();
+          state.expr = exprInput.value;
         }
         state.lastResult.cmplxView = target;
         renderResultDisplay();
@@ -755,7 +902,6 @@ function initEvents() {
   document.getElementById('btn-mode-menu').addEventListener('click', openModeModal);
   document.getElementById('btn-mode-close').addEventListener('click', closeModeModal);
   modeModal.addEventListener('click', (e) => {
-    if (e.target === modeModal) closeModeModal();
     const tile = e.target.closest('.mode-tile');
     if (tile) {
       switchMode(tile.dataset.mode);
@@ -766,17 +912,24 @@ function initEvents() {
   // Variable modal
   document.getElementById('btn-vars').addEventListener('click', openVarModal);
   document.getElementById('btn-var-close').addEventListener('click', closeVarModal);
+  document.getElementById('btn-var-clear-all').addEventListener('click', () => {
+    for (const k of VAR_NAMES) state.vars[k] = 0;
+    savePersistedState();
+    updateIndicators();
+    renderVarModalGrid();
+    showToast('All variables cleared');
+  });
   varModal.addEventListener('click', (e) => {
-    if (e.target === varModal) closeVarModal();
     const stoBtn = e.target.closest('[data-var-sto]');
     if (stoBtn) {
+      if (state.lastResult.error) return;
       const k = stoBtn.dataset.varSto;
-      const val = typeof state.lastResult.value === 'number' ? state.lastResult.value : Number(state.vars.Ans) || 0;
+      const val = getStorableResultValue();
       state.vars[k] = val;
       savePersistedState();
       updateIndicators();
-      openVarModal();
-      showToast(`Stored ${formatDecimal(val)} → ${k}`);
+      renderVarModalGrid();
+      showToast(`Stored ${formatVarValue(val)} → ${k}`);
     }
     const rclBtn = e.target.closest('[data-var-rcl]');
     if (rclBtn) {
@@ -788,7 +941,7 @@ function initEvents() {
   });
 
   // Theme toggle
-  document.getElementById('btn-theme').addEventListener('click', () => {
+  btnTheme.addEventListener('click', () => {
     state.theme = state.theme === 'dark' ? 'light' : 'dark';
     applyTheme();
     savePersistedState();
@@ -796,6 +949,7 @@ function initEvents() {
 
   // Tape sidebar toggle
   const btnTapeToggle = document.getElementById('btn-tape-toggle');
+  btnTapeToggle.setAttribute('aria-expanded', String(window.innerWidth > 920));
   const toggleTape = (force) => {
     const isMobile = window.innerWidth <= 920;
     if (isMobile) {
@@ -813,12 +967,24 @@ function initEvents() {
 
   // Tape actions
   tapeList.addEventListener('click', async (e) => {
+    const reuseExpr = e.target.closest('[data-reuse-expr-idx]');
+    if (reuseExpr) {
+      const item = state.tape[Number(reuseExpr.dataset.reuseExprIdx)];
+      if (item) {
+        if (state.mode !== 'COMP' && state.mode !== 'CMPLX') switchMode('COMP');
+        exprInput.value = item.expr;
+        syncExprFromInput();
+        exprInput.focus();
+        showToast('Expression loaded');
+      }
+      return;
+    }
     const reuse = e.target.closest('[data-reuse-idx]');
     if (reuse) {
       const item = state.tape[Number(reuse.dataset.reuseIdx)];
       if (item) {
         if (state.mode !== 'COMP' && state.mode !== 'CMPLX') switchMode('COMP');
-        insertAtCursor(item.result);
+        insertAtCursor(item.result, { allowContinuation: false });
         showToast('Result inserted');
       }
       return;
@@ -841,6 +1007,7 @@ function initEvents() {
     state.tape = [];
     renderTape();
     savePersistedState();
+    showToast('Tape cleared');
   });
 
   document.getElementById('btn-export-txt').addEventListener('click', () => {
@@ -849,6 +1016,7 @@ function initEvents() {
       .reverse()
       .map((t) => `[${t.time}] (${t.mode}) ${t.expr} = ${t.result}`);
     downloadFile('classwiz-tape.txt', lines.join('\n') || 'Empty tape', 'text/plain;charset=utf-8');
+    showToast('Exported classwiz-tape.txt');
   });
 
   document.getElementById('btn-export-csv').addEventListener('click', () => {
@@ -862,10 +1030,12 @@ function initEvents() {
           .join(',')
       );
     downloadFile('classwiz-tape.csv', [header, ...rows].join('\n'), 'text/csv;charset=utf-8');
+    showToast('Exported classwiz-tape.csv');
   });
 
   // LCD expression input direct keyboard
   exprInput.addEventListener('input', syncExprFromInput);
+  exprInput.addEventListener('mousedown', () => { state.justEvaluated = false; });
   exprInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -878,9 +1048,10 @@ function initEvents() {
 
   // Global laptop physical keyboard support
   document.addEventListener('keydown', (e) => {
+    // Let native <dialog> handle Escape and keep background inert while open
+    if (modeModal.open || varModal.open) return;
+
     if (e.key === 'Escape') {
-      if (!modeModal.classList.contains('hidden')) { closeModeModal(); return; }
-      if (!varModal.classList.contains('hidden')) { closeVarModal(); return; }
       handleAction('AC');
       return;
     }
@@ -896,7 +1067,7 @@ function initEvents() {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     const k = e.key;
-    if (/^[0-9.()^+,!%]$/.test(k)) {
+    if (/^[0-9.()^+,!%|]$/.test(k)) {
       e.preventDefault();
       insertAtCursor(k);
     } else if (k === '*') {

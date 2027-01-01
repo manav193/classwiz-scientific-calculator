@@ -1,4 +1,4 @@
-const CACHE_NAME = 'classwiz-fx991ex-v1';
+const CACHE_NAME = 'classwiz-fx991ex-v2';
 const ASSETS = [
   './',
   './index.html',

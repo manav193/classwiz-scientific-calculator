@@ -6,6 +6,7 @@
  * - Mode 6: BASE-N, 44 CODATA CONSTANTS & UNIT CONVERSIONS
  */
 import { formatDecimal } from '../engine/exact.js';
+import { evaluateExpression } from '../engine/parser.js';
 import {
   createMatrix,
   createVector,
@@ -20,6 +21,32 @@ import {
   UNIT_CATEGORIES,
   convertUnit,
 } from '../engine/basen.js';
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeAttr(s) {
+  return escapeHtml(s).replace(/"/g, '&quot;');
+}
+
+function formatSignedTerm(coeff, suffix) {
+  const sign = coeff < 0 ? ' - ' : ' + ';
+  return `${sign}${Math.abs(coeff)}${suffix}`;
+}
+
+function parseBoundValue(raw, angleMode, vars) {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) throw new Error('Math ERROR');
+  const direct = Number(trimmed);
+  if (Number.isFinite(direct)) return direct;
+  const res = evaluateExpression(trimmed, { mode: 'COMP', angleMode, vars, preferExact: false });
+  if (typeof res.value !== 'number' || !Number.isFinite(res.value)) throw new Error('Math ERROR');
+  return res.value;
+}
 
 export function createModePanelsController(panelEl, callbacks) {
   const state = {
@@ -149,7 +176,7 @@ export function createModePanelsController(panelEl, callbacks) {
           : `
         <div class="field">
           <label for="mat-expr-input">Matrix / Vector Expression</label>
-          <input id="mat-expr-input" type="text" value="${state.matExpr}" placeholder="e.g. MatA⁻¹ × MatB or VctA · VctB" />
+          <input id="mat-expr-input" type="text" value="${escapeAttr(state.matExpr)}" placeholder="e.g. MatA⁻¹ × MatB or VctA · VctB" />
         </div>
         <div class="action-row">
           <button type="button" class="btn-solve" id="btn-mat-eval">Evaluate</button>
@@ -347,14 +374,14 @@ export function createModePanelsController(panelEl, callbacks) {
       });
     });
 
-    panelEl.querySelector('#btn-eq-solve').addEventListener('click', () => {
+    const solveCurrentEq = () => {
       const val = (id) => Number(panelEl.querySelector(`#${id}`).value);
       try {
         let exprLabel = '';
         let lines = [];
         if (state.eqTab === 'quad') {
           const [a, b, c] = [val('eq-qa'), val('eq-qb'), val('eq-qc')];
-          exprLabel = `${a}x² + (${b})x + (${c}) = 0`;
+          exprLabel = `${a}x²${formatSignedTerm(b, 'x')}${formatSignedTerm(c, '')} = 0`;
           const res = solveQuadratic(a, b, c);
           if (res.message) lines = [res.message];
           else {
@@ -365,9 +392,10 @@ export function createModePanelsController(panelEl, callbacks) {
           }
         } else if (state.eqTab === 'cubic') {
           const [a, b, c, d] = [val('eq-ca'), val('eq-cb'), val('eq-cc'), val('eq-cd')];
-          exprLabel = `${a}x³ + (${b})x² + (${c})x + (${d}) = 0`;
+          exprLabel = `${a}x³${formatSignedTerm(b, 'x²')}${formatSignedTerm(c, 'x')}${formatSignedTerm(d, '')} = 0`;
           const res = solveCubic(a, b, c, d);
-          lines = res.roots.map((r, i) => `x${i + 1} = ${r.formatRect()}`);
+          if (res.message) lines = [res.message];
+          else lines = res.roots.map((r, i) => `x${i + 1} = ${r.formatRect()}`);
         } else if (state.eqTab === 'lin2') {
           const A = [[val('l2-00'), val('l2-01')], [val('l2-10'), val('l2-11')]];
           const b = [val('l2-02'), val('l2-12')];
@@ -390,7 +418,7 @@ export function createModePanelsController(panelEl, callbacks) {
             : [res.message];
         }
         const summary = lines.join(' | ');
-        state.eqResult = lines.map((l) => `<div>${l}</div>`).join('');
+        state.eqResult = lines.map((l) => `<div>${escapeHtml(l)}</div>`).join('');
         const outEl = panelEl.querySelector('#eq-output');
         outEl.innerHTML = state.eqResult;
         outEl.classList.remove('hidden');
@@ -405,6 +433,13 @@ export function createModePanelsController(panelEl, callbacks) {
       } catch (err) {
         callbacks.publishError('Equation', err.message);
       }
+    };
+
+    panelEl.querySelector('#btn-eq-solve').addEventListener('click', solveCurrentEq);
+    panelEl.querySelectorAll('input').forEach((inp) => {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); solveCurrentEq(); }
+      });
     });
   }
 
@@ -421,15 +456,15 @@ export function createModePanelsController(panelEl, callbacks) {
           ? `
         <div class="field"><label for="calc-int-fx">f(x)</label><input id="calc-int-fx" type="text" value="x^2" placeholder="e.g. sin(x) or x^2" /></div>
         <div class="form-grid">
-          <div class="field"><label for="calc-int-a">Lower bound a</label><input id="calc-int-a" type="number" step="any" value="0" /></div>
-          <div class="field"><label for="calc-int-b">Upper bound b</label><input id="calc-int-b" type="number" step="any" value="3" /></div>
+          <div class="field"><label for="calc-int-a">Lower bound a</label><input id="calc-int-a" type="text" inputmode="decimal" value="0" placeholder="0 or -π" /></div>
+          <div class="field"><label for="calc-int-b">Upper bound b</label><input id="calc-int-b" type="text" inputmode="decimal" value="3" placeholder="3 or π" /></div>
         </div>
         <div class="action-row"><button type="button" class="btn-solve" id="btn-calc-run">Compute Integral</button></div>
       `
           : tab === 'deriv'
           ? `
         <div class="field"><label for="calc-der-fx">f(x)</label><input id="calc-der-fx" type="text" value="x^3 + 2x" placeholder="e.g. sin(x) or x^3" /></div>
-        <div class="field"><label for="calc-der-x0">At x = a</label><input id="calc-der-x0" type="number" step="any" value="2" /></div>
+        <div class="field"><label for="calc-der-x0">At x = a</label><input id="calc-der-x0" type="text" inputmode="decimal" value="2" placeholder="2 or π/4" /></div>
         <div class="action-row"><button type="button" class="btn-solve" id="btn-calc-run">Compute Derivative</button></div>
       `
           : `
@@ -457,19 +492,21 @@ export function createModePanelsController(panelEl, callbacks) {
       });
     });
 
-    panelEl.querySelector('#btn-calc-run').addEventListener('click', () => {
+    const runCalc = () => {
       const angleMode = callbacks.getAngleMode();
       const vars = callbacks.getVars();
       try {
         if (state.calcTab === 'integral') {
           const fx = panelEl.querySelector('#calc-int-fx').value;
-          const a = Number(panelEl.querySelector('#calc-int-a').value);
-          const b = Number(panelEl.querySelector('#calc-int-b').value);
+          const rawA = panelEl.querySelector('#calc-int-a').value;
+          const rawB = panelEl.querySelector('#calc-int-b').value;
+          const a = parseBoundValue(rawA, angleMode, vars);
+          const b = parseBoundValue(rawB, angleMode, vars);
           const res = integrateDefinite(fx, a, b, { angleMode, vars });
           const disp = formatDecimal(res.value);
           callbacks.publishResult({
             mode: 'CALCULUS',
-            expr: `∫(${fx}, ${a}..${b})`,
+            expr: `∫(${fx}, ${rawA.trim()}..${rawB.trim()})`,
             display: disp,
             exactDisplay: disp,
             decimalDisplay: disp,
@@ -477,12 +514,13 @@ export function createModePanelsController(panelEl, callbacks) {
           });
         } else if (state.calcTab === 'deriv') {
           const fx = panelEl.querySelector('#calc-der-fx').value;
-          const x0 = Number(panelEl.querySelector('#calc-der-x0').value);
+          const rawX0 = panelEl.querySelector('#calc-der-x0').value;
+          const x0 = parseBoundValue(rawX0, angleMode, vars);
           const val = differentiateAt(fx, x0, { angleMode, vars });
           const disp = formatDecimal(val);
           callbacks.publishResult({
             mode: 'CALCULUS',
-            expr: `d/dx(${fx})|x=${x0}`,
+            expr: `d/dx(${fx})|x=${rawX0.trim()}`,
             display: disp,
             exactDisplay: disp,
             decimalDisplay: disp,
@@ -511,6 +549,13 @@ export function createModePanelsController(panelEl, callbacks) {
       } catch (err) {
         callbacks.publishError('Calculus', err.message);
       }
+    };
+
+    panelEl.querySelector('#btn-calc-run').addEventListener('click', runCalc);
+    panelEl.querySelectorAll('input').forEach((inp) => {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); runCalc(); }
+      });
     });
   }
 
@@ -519,8 +564,9 @@ export function createModePanelsController(panelEl, callbacks) {
     const hasG = rows[0].gx !== null;
     return `
       <table class="data-table">
+        <caption class="visually-hidden">Function table values</caption>
         <thead>
-          <tr><th>x</th><th>f(x)</th>${hasG ? '<th>g(x)</th>' : ''}</tr>
+          <tr><th scope="col">x</th><th scope="col">f(x)</th>${hasG ? '<th scope="col">g(x)</th>' : ''}</tr>
         </thead>
         <tbody>
           ${rows
@@ -528,8 +574,8 @@ export function createModePanelsController(panelEl, callbacks) {
               (r) => `
             <tr>
               <td>${formatDecimal(r.x)}</td>
-              <td>${typeof r.fx === 'number' ? formatDecimal(r.fx) : r.fx}</td>
-              ${hasG ? `<td>${typeof r.gx === 'number' ? formatDecimal(r.gx) : r.gx}</td>` : ''}
+              <td>${typeof r.fx === 'number' ? formatDecimal(r.fx) : escapeHtml(r.fx)}</td>
+              ${hasG ? `<td>${typeof r.gx === 'number' ? formatDecimal(r.gx) : escapeHtml(r.gx)}</td>` : ''}
             </tr>`
             )
             .join('')}
@@ -556,8 +602,10 @@ export function createModePanelsController(panelEl, callbacks) {
     let convertedDisplay = '';
     try {
       const num = Number(state.unitVal);
-      if (Number.isFinite(num)) {
+      if (state.unitVal !== '' && Number.isFinite(num)) {
         convertedDisplay = formatDecimal(convertUnit(state.unitCat, num, state.unitFrom, state.unitTo));
+      } else {
+        convertedDisplay = '—';
       }
     } catch {
       convertedDisplay = 'ERROR';
@@ -583,7 +631,7 @@ export function createModePanelsController(panelEl, callbacks) {
           </div>
           <div class="field">
             <label for="basen-expr">Expression / Value</label>
-            <input id="basen-expr" type="text" value="${state.basenExpr}" placeholder="e.g. FF AND 0F" />
+            <input id="basen-expr" type="text" value="${escapeAttr(state.basenExpr)}" placeholder="e.g. FF AND 0F" />
           </div>
         </div>
         <div class="action-row">
@@ -596,10 +644,10 @@ export function createModePanelsController(panelEl, callbacks) {
           ${['DEC', 'HEX', 'BIN', 'OCT']
             .map(
               (b) => `
-            <div class="basen-row ${state.basenBase === b ? 'active' : ''}" data-switch-base="${b}">
+            <button type="button" class="basen-row ${state.basenBase === b ? 'active' : ''}" data-switch-base="${b}" aria-pressed="${state.basenBase === b}">
               <span class="basen-tag">${b}</span>
               <span class="basen-val" data-testid="basen-${b.toLowerCase()}">${state.basenRes ? state.basenRes[b] : '—'}</span>
-            </div>`
+            </button>`
             )
             .join('')}
         </div>
@@ -608,18 +656,18 @@ export function createModePanelsController(panelEl, callbacks) {
           ? `
         <div class="field">
           <label for="const-search">Search 44 CODATA Constants</label>
-          <input id="const-search" type="text" value="${state.constQuery}" placeholder="Search e.g. Planck, c, NA, g, ε0..." />
+          <input id="const-search" type="text" value="${escapeAttr(state.constQuery)}" placeholder="Search e.g. Planck, c, NA, g, ε0..." />
         </div>
         <div class="const-list">
           ${filteredConsts
             .map(
               (c) => `
-            <button type="button" class="const-item" data-const-val="${c.value}" data-const-sym="${c.symbol}">
+            <button type="button" class="const-item" data-const-val="${c.value}" data-const-sym="${escapeAttr(c.symbol)}">
               <span class="const-left">
-                <span class="const-sym">#${c.id} ${c.symbol}</span>
-                <span class="const-name">${c.name}</span>
+                <span class="const-sym">#${c.id} ${escapeHtml(c.symbol)}</span>
+                <span class="const-name">${escapeHtml(c.name)}</span>
               </span>
-              <span class="const-val">${c.value}<br/><small>${c.unit}</small></span>
+              <span class="const-val">${c.value}<br/><small>${escapeHtml(c.unit)}</small></span>
             </button>`
             )
             .join('')}
@@ -637,7 +685,7 @@ export function createModePanelsController(panelEl, callbacks) {
           </div>
           <div class="field">
             <label for="unit-val">Value</label>
-            <input id="unit-val" type="number" step="any" value="${state.unitVal}" />
+            <input id="unit-val" type="number" step="any" value="${escapeAttr(state.unitVal)}" />
           </div>
         </div>
         <div class="form-grid">
@@ -659,7 +707,7 @@ export function createModePanelsController(panelEl, callbacks) {
           </div>
         </div>
         <div class="result-card">
-          <div>Result: <strong id="unit-result-val">${convertedDisplay}</strong> ${state.unitTo}</div>
+          <div>Result: <strong id="unit-result-val">${convertedDisplay}</strong> <span id="unit-result-unit">${escapeHtml(state.unitTo)}</span></div>
         </div>
         <div class="action-row">
           <button type="button" class="btn-secondary" id="btn-unit-swap">⇄ Swap</button>
@@ -758,8 +806,14 @@ export function createModePanelsController(panelEl, callbacks) {
         state.unitVal = valInp.value;
         state.unitFrom = fromSel.value;
         state.unitTo = toSel.value;
+        panelEl.querySelector('#unit-result-unit').textContent = state.unitTo;
         try {
-          const out = formatDecimal(convertUnit(state.unitCat, Number(state.unitVal), state.unitFrom, state.unitTo));
+          const num = Number(state.unitVal);
+          if (state.unitVal === '' || !Number.isFinite(num)) {
+            panelEl.querySelector('#unit-result-val').textContent = '—';
+            return;
+          }
+          const out = formatDecimal(convertUnit(state.unitCat, num, state.unitFrom, state.unitTo));
           panelEl.querySelector('#unit-result-val').textContent = out;
         } catch {
           panelEl.querySelector('#unit-result-val').textContent = 'ERROR';
@@ -776,17 +830,22 @@ export function createModePanelsController(panelEl, callbacks) {
       });
 
       panelEl.querySelector('#btn-unit-log').addEventListener('click', () => {
-        const num = Number(state.unitVal);
-        const val = convertUnit(state.unitCat, num, state.unitFrom, state.unitTo);
-        const disp = `${formatDecimal(val)} ${state.unitTo}`;
-        callbacks.publishResult({
-          mode: 'CONV',
-          expr: `${state.unitVal} ${state.unitFrom} → ${state.unitTo}`,
-          display: disp,
-          exactDisplay: disp,
-          decimalDisplay: disp,
-          numericAns: val,
-        });
+        try {
+          const num = Number(state.unitVal);
+          if (state.unitVal === '' || !Number.isFinite(num)) throw new Error('Invalid value');
+          const val = convertUnit(state.unitCat, num, state.unitFrom, state.unitTo);
+          const disp = `${formatDecimal(val)} ${state.unitTo}`;
+          callbacks.publishResult({
+            mode: 'CONV',
+            expr: `${state.unitVal} ${state.unitFrom} → ${state.unitTo}`,
+            display: disp,
+            exactDisplay: disp,
+            decimalDisplay: disp,
+            numericAns: val,
+          });
+        } catch (err) {
+          callbacks.publishError('Unit Conv', err.message);
+        }
       });
     }
   }

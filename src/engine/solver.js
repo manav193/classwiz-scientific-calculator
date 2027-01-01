@@ -28,8 +28,18 @@ export function solveQuadratic(a, b, c) {
   let roots;
   if (disc >= 0) {
     const s = Math.sqrt(disc);
-    const x1 = (-b + s) / (2 * a);
-    const x2 = (-b - s) / (2 * a);
+    // Citardauq formula avoids catastrophic cancellation when b^2 >> 4ac
+    const q = -0.5 * (b + (b >= 0 ? 1 : -1) * s);
+    let r1;
+    let r2;
+    if (Math.abs(q) < 1e-15) {
+      r1 = 0;
+      r2 = 0;
+    } else {
+      r1 = q / a;
+      r2 = c / q;
+    }
+    const [x1, x2] = r1 >= r2 ? [r1, r2] : [r2, r1];
     roots = [new Complex(x1, 0), new Complex(x2, 0)];
   } else {
     const s = Math.sqrt(-disc) / (2 * a);
@@ -120,7 +130,7 @@ export function solveCubic(a, b, c, d) {
 }
 
 /**
- * Solve n x n linear system Ax = b using Gaussian elimination with partial pivoting.
+ * Solve n x n linear system Ax = b using Gauss-Jordan RREF with partial pivoting.
  */
 export function solveLinearSystem(matrixA, vectorB) {
   const n = vectorB.length;
@@ -128,24 +138,28 @@ export function solveLinearSystem(matrixA, vectorB) {
     throw new Error('Dimension ERROR');
   }
   const aug = matrixA.map((row, i) => [...row.map(Number), Number(vectorB[i])]);
+  if (aug.some((row) => row.some((v) => !Number.isFinite(v)))) {
+    throw new Error('Invalid coefficients');
+  }
 
-  for (let col = 0; col < n; col++) {
-    let pivotRow = col;
-    for (let r = col + 1; r < n; r++) {
-      if (Math.abs(aug[r][col]) > Math.abs(aug[pivotRow][col])) pivotRow = r;
+  let pivotRowIdx = 0;
+  for (let col = 0; col < n && pivotRowIdx < n; col++) {
+    let bestRow = pivotRowIdx;
+    for (let r = pivotRowIdx + 1; r < n; r++) {
+      if (Math.abs(aug[r][col]) > Math.abs(aug[bestRow][col])) bestRow = r;
     }
-    if (Math.abs(aug[pivotRow][col]) < 1e-12) {
-      // Check consistency after full reduction attempt
+    if (Math.abs(aug[bestRow][col]) < 1e-12) {
       continue;
     }
-    [aug[col], aug[pivotRow]] = [aug[pivotRow], aug[col]];
-    const piv = aug[col][col];
-    for (let j = col; j <= n; j++) aug[col][j] /= piv;
+    [aug[pivotRowIdx], aug[bestRow]] = [aug[bestRow], aug[pivotRowIdx]];
+    const piv = aug[pivotRowIdx][col];
+    for (let j = col; j <= n; j++) aug[pivotRowIdx][j] /= piv;
     for (let r = 0; r < n; r++) {
-      if (r === col) continue;
+      if (r === pivotRowIdx) continue;
       const factor = aug[r][col];
-      for (let j = col; j <= n; j++) aug[r][j] -= factor * aug[col][j];
+      for (let j = col; j <= n; j++) aug[r][j] -= factor * aug[pivotRowIdx][j];
     }
+    pivotRowIdx++;
   }
 
   // Verify rank & consistency

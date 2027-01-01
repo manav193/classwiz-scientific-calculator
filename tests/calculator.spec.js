@@ -205,4 +205,141 @@ test.describe('ClassWiz fx-991EX Pro Scientific Calculator E2E', () => {
     expect(metrics.overflow).toBeLessThanOrEqual(0);
     expect(metrics.minHeight).toBeGreaterThanOrEqual(42);
   });
+
+  test('COMP UX: auto-Ans continuation, fresh entry after =, scientific notation precedence, and DMS', async ({ page }) => {
+    const result = page.getByTestId('lcd-result');
+    const input = page.locator('#lcd-expr-input');
+
+    // 5 + 3 = 8, then + 2 = 10 (auto-Ans), then 9 * 4 = 36 (fresh entry)
+    await page.click('[data-key-id="n5"]');
+    await page.click('[data-key-id="add"]');
+    await page.click('[data-key-id="n3"]');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('8');
+
+    await page.click('[data-key-id="add"]');
+    await expect(input).toHaveValue('Ans+');
+    await page.click('[data-key-id="n2"]');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('10');
+
+    await page.click('[data-key-id="n9"]');
+    await expect(input).toHaveValue('9');
+    await page.click('[data-key-id="mul"]');
+    await page.click('[data-key-id="n4"]');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('36');
+
+    // Scientific notation precedence: 6×10^6 ÷ 2×10^3 = 3000
+    await input.fill('6×10^6 ÷ 2×10^3');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('3000');
+
+    // Multi-term DMS entry using DMS_KEY button: 12°30' + 1°15' = 13.75 -> ◀DMS -> 13°45'0"
+    await page.click('[data-key-id="ac"]');
+    await page.click('[data-key-id="n1"]');
+    await page.click('[data-key-id="n2"]');
+    await page.click('[data-key-id="dms"]');
+    await page.click('[data-key-id="n3"]');
+    await page.click('[data-key-id="n0"]');
+    await page.click('[data-key-id="dms"]');
+    await page.click('[data-key-id="add"]');
+    await page.click('[data-key-id="n1"]');
+    await page.click('[data-key-id="dms"]');
+    await page.click('[data-key-id="n1"]');
+    await page.click('[data-key-id="n5"]');
+    await page.click('[data-key-id="dms"]');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('55/4');
+
+    await page.click('[data-action="SHIFT"]');
+    await page.click('[data-key-id="dms"]');
+    await expect(result).toHaveText(`13°45'0"`);
+
+    // Unknown identifier must show Syntax ERROR (not 0)
+    await input.fill('sni(30)');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('Syntax ERROR');
+  });
+
+  test('Variables (STO/RCL, M+, CLEAR_ALL), Angle Mode & Theme Persistence, and Native Dialogs', async ({ page }) => {
+    const result = page.getByTestId('lcd-result');
+    const input = page.locator('#lcd-expr-input');
+
+    // Compute 42 -> STO into A via Variable Memory native <dialog>
+    await input.fill('6*7');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('42');
+
+    await page.click('#btn-vars');
+    await expect(page.locator('#var-modal')).toHaveAttribute('open', '');
+    await page.click('[data-var-sto="A"]');
+    // Close via Escape (native <dialog> behavior)
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#var-modal')).not.toHaveAttribute('open', '');
+
+    // Toggle theme to light & angle mode to RAD, then reload and verify persistence
+    await page.click('#btn-theme');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.click('#btn-angle-cycle');
+    await expect(page.locator('#btn-angle-cycle')).toHaveText('RAD');
+
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('#btn-angle-cycle')).toHaveText('RAD');
+
+    // Recall persisted variable A and evaluate sin(π/6) in RAD
+    await input.fill('A + sin(π/6)');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('85/2');
+
+    // SHIFT + 9 (CLEAR_ALL) must reset both LCD display and memory
+    await page.click('[data-action="SHIFT"]');
+    await page.click('[data-key-id="n9"]');
+    await expect(result).toHaveText('0');
+    await input.fill('A');
+    await page.click('[data-key-id="eq"]');
+    await expect(result).toHaveText('0');
+  });
+
+  test('Calculus symbolic bounds (∫ sin(x) 0..π), Unit suffix update, and Tape expression reload', async ({ page }) => {
+    const result = page.getByTestId('lcd-result');
+
+    // Switch angle mode to RAD, compute ∫(sin(x), 0..π) = 2 via Enter key
+    await page.click('#btn-angle-cycle');
+    await switchMode(page, 'CALCULUS');
+    await page.fill('#calc-int-fx', 'sin(x)');
+    await page.fill('#calc-int-a', '0');
+    await page.fill('#calc-int-b', 'π');
+    await page.locator('#calc-int-b').press('Enter');
+    await expect(result).toHaveText('2');
+
+    // Unit converter: changing To unit updates both value and unit suffix label
+    await switchMode(page, 'BASEN');
+    await page.click('[data-btab="units"]');
+    await page.selectOption('#unit-cat', 'Temperature');
+    await page.fill('#unit-val', '0');
+    await page.selectOption('#unit-from', 'C');
+    await page.selectOption('#unit-to', 'K');
+    await expect(page.locator('#unit-result-val')).toHaveText('273.15');
+    await expect(page.locator('#unit-result-unit')).toHaveText('K');
+
+    // Equation mode: degenerate cubic displays No solution message
+    await switchMode(page, 'EQUATION');
+    await page.click('[data-etab="cubic"]');
+    await page.fill('#eq-ca', '0');
+    await page.fill('#eq-cb', '0');
+    await page.fill('#eq-cc', '0');
+    await page.fill('#eq-cd', '5');
+    await page.locator('#eq-cd').press('Enter');
+    await expect(page.locator('#eq-output')).toContainText('No solution');
+
+    // Tape expression reload back into COMP
+    await switchMode(page, 'COMP');
+    await page.locator('#lcd-expr-input').fill('2+3');
+    await page.click('[data-key-id="eq"]');
+    await page.click('[data-key-id="ac"]');
+    await page.locator('[data-reuse-expr-idx="0"]').click();
+    await expect(page.locator('#lcd-expr-input')).toHaveValue('2+3');
+  });
 });
